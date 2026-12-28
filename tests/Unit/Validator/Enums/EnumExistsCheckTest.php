@@ -34,8 +34,8 @@ class EnumExistsCheckTest extends CheckTestCase
     {
         $enumId = '\RoundingMode';
 
-        $stubs = $this->createStorageManagerMock();
-        $stubs->expects($this->once())->method('hasEnum')->with($enumId)->willReturn(true);
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getEnums')->willReturn([$this->makeEnum($enumId)]);
 
         $result = $this->check->run($stubs, $enumId, '8.1');
 
@@ -47,8 +47,8 @@ class EnumExistsCheckTest extends CheckTestCase
     {
         $enumId = '\Dom\AdjacentPosition';
 
-        $stubs = $this->createStorageManagerMock();
-        $stubs->expects($this->once())->method('hasEnum')->with($enumId)->willReturn(true);
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getEnums')->willReturn([$this->makeEnum($enumId)]);
 
         $result = $this->check->run($stubs, $enumId, '8.4');
 
@@ -62,7 +62,7 @@ class EnumExistsCheckTest extends CheckTestCase
         $enumId = '\MissingEnum';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasEnum')->willReturn(false);
+        $stubs->method('getEnums')->willReturn([]);
 
         $result = $this->check->run($stubs, $enumId, '8.1');
 
@@ -78,7 +78,7 @@ class EnumExistsCheckTest extends CheckTestCase
         $enumId = '\RoundingMode';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasEnum')->willReturn(false);
+        $stubs->method('getEnums')->willReturn([]);
 
         $result = $this->check->run($stubs, $enumId, '8.1');
 
@@ -93,7 +93,7 @@ class EnumExistsCheckTest extends CheckTestCase
         $enumId = '\MissingEnum';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasEnum')->willReturn(false);
+        $stubs->method('getEnums')->willReturn([]);
 
         $result81 = $this->check->run($stubs, $enumId, '8.1');
         $result84 = $this->check->run($stubs, $enumId, '8.4');

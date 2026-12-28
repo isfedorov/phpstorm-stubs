@@ -5,6 +5,8 @@ namespace StubTests\Framework\Validator\PhpDoc;
 use StubTests\Framework\Storage\StubDataQueryInterface;
 use StubTests\Framework\Validator\AbstractReflectionCheck;
 use StubTests\Framework\Validator\Contracts\CheckResultSet;
+use StubTests\Framework\Validator\Contracts\LookupKind;
+use StubTests\Framework\Validator\KnownProblems\EntityType;
 use StubTests\Framework\Validator\KnownProblems\CheckType;
 use StubTests\Framework\Validator\Services\EntityLookupService;
 use StubTests\Framework\Validator\KnownProblemsRegistry;
@@ -31,6 +33,11 @@ use StubTests\Framework\Validator\Contracts\ReflectionProviderInterface;
  *
  * For functions the check examines the function-level phpDoc only.
  *
+ * Global constants are checked by the instance from forGlobalConstants(), which looks the id up
+ * among constants only: a constant id can also name a class or function, and the default
+ * lookup would then check that entity's phpDoc instead. Every declaration of a version-split
+ * constant is examined.
+ *
  * Known problems are supported at entity level:
  * - entityType + entityId + 'PhpDocVersionFormatCheck' → skips all version checks for the entity.
  */
@@ -38,14 +45,25 @@ class PhpDocVersionFormatCheck extends AbstractReflectionCheck
 {
     use PhpDocLocationWalkerTrait;
     private EntityLookupService $entityLookup;
+    private bool $globalConstants;
 
     public function __construct(
         ?ReflectionProviderInterface $reflectionProvider = null,
         ?KnownProblemsRegistry $knownProblemsRegistry = null,
-        ?EntityLookupService $entityLookup = null
+        ?EntityLookupService $entityLookup = null,
+        bool $globalConstants = false,
     ) {
         parent::__construct($reflectionProvider, $knownProblemsRegistry);
         $this->entityLookup = $entityLookup ?? new EntityLookupService();
+        $this->globalConstants = $globalConstants;
+    }
+
+    /**
+     * An instance that checks global constants instead of functions and class-likes.
+     */
+    public static function forGlobalConstants(?KnownProblemsRegistry $knownProblemsRegistry = null): self
+    {
+        return new self(knownProblemsRegistry: $knownProblemsRegistry, globalConstants: true);
     }
 
     /**
@@ -71,19 +89,29 @@ class PhpDocVersionFormatCheck extends AbstractReflectionCheck
     {
         $results = new CheckResultSet();
 
-        $found = $this->entityLookup->findAnyEntityById($stubs, $entityId);
-        if ($found === null) {
+        if ($this->globalConstants) {
+            $entities = $this->entityLookup->findAllById($stubs, LookupKind::CONSTANT, $entityId);
+            $entityType = EntityType::GLOBAL_CONSTANT;
+        } else {
+            $found = $this->entityLookup->findAnyEntityById($stubs, $entityId);
+            [$entities, $entityType] = $found === null ? [[], null] : [[$found[0]], $found[1]];
+        }
+
+        if ($entities === []) {
             $results->addSuccess($entityId);
             return $results;
         }
-
-        [$entity, $entityType] = $found;
 
         if ($this->skipWithKnownProblem($results, $entityType->value, $entityId, CheckType::PHPDOC_VERSION_FORMAT, $phpVersion)) {
             return $results;
         }
 
-        $violationsByLocation = $this->collectViolationsByLocation($entity, $entityId);
+        $violationsByLocation = [];
+        foreach ($entities as $entity) {
+            foreach ($this->collectViolationsByLocation($entity, $entityId) as $location => $versions) {
+                $violationsByLocation[$location] = array_values(array_unique(array_merge($violationsByLocation[$location] ?? [], $versions)));
+            }
+        }
 
         if (empty($violationsByLocation)) {
             $results->addSuccess($entityId);

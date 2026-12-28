@@ -30,8 +30,8 @@ class ClassExistsCheckTest extends CheckTestCase
         // Arrange
         $className = 'DateTime';
 
-        $stubsManager = $this->createStorageManagerMock();
-        $stubsManager->expects($this->once())->method('hasClass')->with($className)->willReturn(true);
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getClasses')->willReturn([$this->makeClass($className)]);
 
         // Act
         $result = $this->check->run($stubsManager, $className, '8.0');
@@ -47,8 +47,8 @@ class ClassExistsCheckTest extends CheckTestCase
         // Arrange
         $className = 'MissingClass';
 
-        $stubsManager = $this->createStorageManagerMock();
-        $stubsManager->expects($this->once())->method('hasClass')->with($className)->willReturn(false);
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getClasses')->willReturn([]);
 
         // Act
         $result = $this->check->run($stubsManager, $className, '8.0');
@@ -68,8 +68,8 @@ class ClassExistsCheckTest extends CheckTestCase
         // Arrange
         $className = '\\Namespace\\MyClass';
 
-        $stubsManager = $this->createStorageManagerMock();
-        $stubsManager->expects($this->once())->method('hasClass')->with($className)->willReturn(true);
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getClasses')->willReturn([$this->makeClass($className)]);
 
         // Act
         $result = $this->check->run($stubsManager, $className, '8.0');
@@ -85,7 +85,7 @@ class ClassExistsCheckTest extends CheckTestCase
         $className = 'MissingClass';
 
         $stubsManager = $this->createMockStorageManager();
-        $stubsManager->method('hasClass')->willReturn(false);
+        $stubsManager->method('getClasses')->willReturn([]);
 
         // Act
         $result56 = $this->check->run($stubsManager, $className, '5.6');

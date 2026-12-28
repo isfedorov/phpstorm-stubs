@@ -9,6 +9,7 @@ use StubTests\Framework\Model\PHPConstant;
 use StubTests\Framework\Model\PHPFunction;
 use StubTests\Framework\Model\PHPInterface;
 use StubTests\Framework\Storage\StubDataQueryInterface;
+use StubTests\Framework\Validator\Contracts\LookupKind;
 use StubTests\Framework\Validator\KnownProblems\EntityType;
 
 /**
@@ -77,6 +78,47 @@ class EntityLookupService
         }
 
         return $indexes[$kind][$entityId] ?? null;
+    }
+
+    /**
+     * Every declaration whose getId() is exactly $entityId.
+     *
+     * Stubs keep version-split declarations of one entity (one per @since/@removed range) as
+     * separate entries, and the find*ById() methods return only one of them. A caller that judges
+     * availability per version needs all of them: any single one can read the entity as absent in
+     * versions only the others cover.
+     *
+     * Matching is exact, like the find*ById() methods.
+     *
+     * @return list<BasePHPElement>
+     */
+    public function findAllById(StubDataQueryInterface $storage, LookupKind $kind, string $entityId): array
+    {
+        self::$indexCache ??= new \WeakMap();
+
+        $key = 'all:' . $kind->value;
+        $indexes = self::$indexCache[$storage] ?? [];
+        if (!isset($indexes[$key])) {
+            $entities = match ($kind) {
+                LookupKind::CLASS_TYPE => $storage->getClasses(),
+                LookupKind::ENUM_TYPE => $storage->getEnums(),
+                LookupKind::INTERFACE_TYPE => $storage->getInterfaces(),
+                LookupKind::FUNCTION => $storage->getFunctions(),
+                LookupKind::CONSTANT => $storage->getConstants(),
+            };
+            $index = [];
+            foreach ($entities as $entity) {
+                $id = $entity->getId();
+                if ($id !== null) {
+                    $index[$id][] = $entity;
+                }
+            }
+            // WeakMap returns array values by copy, so the whole entry is written back.
+            $indexes[$key] = $index;
+            self::$indexCache[$storage] = $indexes;
+        }
+
+        return $indexes[$key][$entityId] ?? [];
     }
 
     public function findClassById(StubDataQueryInterface $storage, string $entityId): ?PHPClass

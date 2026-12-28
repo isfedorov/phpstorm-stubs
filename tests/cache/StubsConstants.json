@@ -82930,7 +82930,7 @@
         "duplicates": [],
         "namespace": "\\",
         "phpDoc": null,
-        "sinceVersion": "7.1.4",
+        "sinceVersion": "7.1",
         "removedVersion": null,
         "isDeprecated": false,
         "deprecatedSinceVersion": null

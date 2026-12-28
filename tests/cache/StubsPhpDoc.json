@@ -20771,7 +20771,7 @@
     "\\SQLITE3_ASSOC": "/**\n * Specifies that the <b>Sqlite3Result::fetchArray</b>\n * method shall return an array indexed by column name as returned in the\n * corresponding result set.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",
     "\\SQLITE3_BLOB": "/**\n * Represents the SQLite3 BLOB storage class.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",
     "\\SQLITE3_BOTH": "/**\n * Specifies that the <b>Sqlite3Result::fetchArray</b>\n * method shall return an array indexed by both column name and number as\n * returned in the corresponding result set, starting at column 0.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",
-    "\\SQLITE3_DETERMINISTIC": "/**\n * Specifies that a function created with {@see SQLite3::createFunction()} is deterministic,\n * i.e. it always returns the same result given the same inputs within a single SQL statement.\n * @since 7.1.4\n * @link https://php-legacy-docs.zend.com/manual/php5/en/sqlite.constants\n */",
+    "\\SQLITE3_DETERMINISTIC": "/**\n * Specifies that a function created with {@see SQLite3::createFunction()} is deterministic,\n * i.e. it always returns the same result given the same inputs within a single SQL statement.\n * @since 7.1\n * @link https://php-legacy-docs.zend.com/manual/php5/en/sqlite.constants\n */",
     "\\SQLITE3_FLOAT": "/**\n * Represents the SQLite3 REAL (FLOAT) storage class.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",
     "\\SQLITE3_INTEGER": "/**\n * Represents the SQLite3 INTEGER storage class.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",
     "\\SQLITE3_NULL": "/**\n * Represents the SQLite3 NULL storage class.\n * @link https://php.net/manual/en/sqlite3.constants.php\n */",

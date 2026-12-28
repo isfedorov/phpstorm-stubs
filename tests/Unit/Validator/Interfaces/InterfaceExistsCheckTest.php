@@ -33,8 +33,8 @@ class InterfaceExistsCheckTest extends CheckTestCase
     {
         $interfaceId = '\Iterator';
 
-        $stubs = $this->createStorageManagerMock();
-        $stubs->expects($this->once())->method('hasInterface')->with($interfaceId)->willReturn(true);
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getInterfaces')->willReturn([$this->makeInterface($interfaceId)]);
 
         $result = $this->check->run($stubs, $interfaceId, '8.0');
 
@@ -46,8 +46,8 @@ class InterfaceExistsCheckTest extends CheckTestCase
     {
         $interfaceId = '\Random\Engine';
 
-        $stubs = $this->createStorageManagerMock();
-        $stubs->expects($this->once())->method('hasInterface')->with($interfaceId)->willReturn(true);
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getInterfaces')->willReturn([$this->makeInterface($interfaceId)]);
 
         $result = $this->check->run($stubs, $interfaceId, '8.2');
 
@@ -61,7 +61,7 @@ class InterfaceExistsCheckTest extends CheckTestCase
         $interfaceId = '\MissingInterface';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasInterface')->willReturn(false);
+        $stubs->method('getInterfaces')->willReturn([]);
 
         $result = $this->check->run($stubs, $interfaceId, '8.0');
 
@@ -77,7 +77,7 @@ class InterfaceExistsCheckTest extends CheckTestCase
         $interfaceId = '\Countable';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasInterface')->willReturn(false);
+        $stubs->method('getInterfaces')->willReturn([]);
 
         $result = $this->check->run($stubs, $interfaceId, '8.0');
 
@@ -91,7 +91,7 @@ class InterfaceExistsCheckTest extends CheckTestCase
         $interfaceId = '\MissingInterface';
 
         $stubs = $this->createMockStorageManager();
-        $stubs->method('hasInterface')->willReturn(false);
+        $stubs->method('getInterfaces')->willReturn([]);
 
         $result56 = $this->check->run($stubs, $interfaceId, '5.6');
         $result80 = $this->check->run($stubs, $interfaceId, '8.0');

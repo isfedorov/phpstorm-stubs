@@ -215,6 +215,16 @@ class StaleEntityCheckTest extends CheckTestCase
         self::assertTrue($this->runFunctionCheck([$function, $sibling], [$this->makeFunction('\\is_float')], '7.4')->hasFailures());
     }
 
+    public function testFunctionBeforeItsSinceVersionIsNotJudged(): void
+    {
+        // Without this, a check that ignored @since passed every other test here.
+        $function = $this->stubFunction('\\str_contains', 'Core/Core.php', since: '8.0');
+        $sibling = $this->stubFunction('\\strlen', 'Core/Core.php');
+
+        self::assertFalse($this->runFunctionCheck([$function, $sibling], [$this->makeFunction('\\strlen')], '7.4')->hasFailures());
+        self::assertTrue($this->runFunctionCheck([$function, $sibling], [$this->makeFunction('\\strlen')], '8.0')->hasFailures());
+    }
+
     public function testVersionSplitDeclarationsAreJudgedTogether(): void
     {
         // bcdiv() has one declaration up to 8.0 and another from 8.0. Picking a single declaration

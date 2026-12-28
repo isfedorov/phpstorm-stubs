@@ -25,6 +25,7 @@ use StubTests\Framework\Validator\PhpDoc\PhpDocVersionFormatCheck;
  *
  * Each stub entity (function, class, interface, enum) is a separate test case.
  * For class-like entities the check also examines all declared method phpDocs.
+ * The version-format check also covers core and bundled global constants.
  */
 class PhpDocValidatorTest extends ValidatorTestBase
 {
@@ -193,6 +194,20 @@ class PhpDocValidatorTest extends ValidatorTestBase
             $testName = static::buildTestName('checkDeprecatedRemovedSinceVersionsMajor', $entityId, $version);
             yield $testName => ['checkDeprecatedRemovedSinceVersionsMajor', $entityId, $version];
         }
+
+        // Global constants get their own method: their ids can coincide with a function or class
+        // id, and the check must look them up among constants only.
+        $seenConstantIds = [];
+        foreach ($stubs->getConstants() as $constant) {
+            $entityId = static::getEntityId($constant);
+            if ($entityId === null || isset($seenConstantIds[$entityId]) || !static::isCoreStubsEntity($constant)) {
+                continue;
+            }
+            $seenConstantIds[$entityId] = true;
+
+            $testName = static::buildTestName('checkGlobalConstantVersionFormat', $entityId, $version);
+            yield $testName => ['checkGlobalConstantVersionFormat', $entityId, $version];
+        }
     }
 
     /**
@@ -237,6 +252,19 @@ class PhpDocValidatorTest extends ValidatorTestBase
             $entityId,
             $phpVersion,
             "PhpDoc of {$entityId} uses patch-level version in PHP {$phpVersion}"
+        );
+    }
+
+    /**
+     * The same version-format check for core and bundled global constants (via coreStubsProvider).
+     */
+    public function checkGlobalConstantVersionFormat(string $entityId, string $phpVersion): void
+    {
+        $this->executeCheck(
+            PhpDocVersionFormatCheck::forGlobalConstants(),
+            $entityId,
+            $phpVersion,
+            "PhpDoc of constant {$entityId} uses patch-level version in PHP {$phpVersion}"
         );
     }
 }

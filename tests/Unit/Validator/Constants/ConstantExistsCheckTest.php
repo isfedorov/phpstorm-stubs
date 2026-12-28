@@ -65,8 +65,9 @@ class ConstantExistsCheckTest extends CheckTestCase
         $this->assertStringContainsString('not in stubs', $failures[$constantId]);
     }
 
-    public function testConstantNotFoundOnOlderVersionFails(): void
+    public function testConstantNotFoundInStubsFailsOnTheEarliestVersionToo(): void
     {
+        // Only the version differs from testConstantNotFoundInStubsFails: absence is version-independent.
         $constantId = '\\PHP_EOL';
         $stubs = $this->createMockStorageManager();
         $stubs->method('getConstants')->willReturn([]);
@@ -153,5 +154,73 @@ class ConstantExistsCheckTest extends CheckTestCase
         // Outside the version range (8.4) — NOT skipped, still missing → fails
         $result = (new ConstantExistsCheck(knownProblemsRegistry: $registry))->run($stubs, $constantId, PhpVersions::PHP_8_4->value);
         $this->assertTrue($result->hasFailures());
+    }
+
+    // ── Version borders ───────────────────────────────────────────────────────
+
+    private function boundedConstant(string $id, ?string $since = null, ?string $removed = null): \StubTests\Framework\Model\PHPConstant
+    {
+        $constant = $this->makeGlobalConstant($id);
+        $constant->initStubsMetadata()->setSinceVersion($since);
+        $constant->initStubsMetadata()->setRemovedVersion($removed);
+
+        return $constant;
+    }
+
+    /**
+     * @param list<\StubTests\Framework\Model\PHPConstant> $declarations
+     */
+    private function runOn(array $declarations, string $phpVersion): \StubTests\Framework\Validator\Contracts\CheckResultSet
+    {
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getConstants')->willReturn($declarations);
+
+        return (new ConstantExistsCheck())->run($stubs, '\\FOO', $phpVersion);
+    }
+
+    public function testSinceLaterThanTheVersionFails(): void
+    {
+        $result = $this->runOn([$this->boundedConstant('\\FOO', since: '8.0')], '7.4');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('exists in PHP 7.4 but its stubs declare it unavailable there (@since 8.0)', $result->getFailures()['\\FOO']);
+    }
+
+    public function testSinceEqualToTheVersionPasses(): void
+    {
+        $this->assertFalse($this->runOn([$this->boundedConstant('\\FOO', since: '8.0')], '8.0')->hasFailures());
+    }
+
+    public function testRemovedEqualToTheVersionFails(): void
+    {
+        $result = $this->runOn([$this->boundedConstant('\\FOO', removed: '8.0')], '8.0');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('(@removed 8.0)', $result->getFailures()['\\FOO']);
+    }
+
+    public function testVersionBelowRemovedPasses(): void
+    {
+        $this->assertFalse($this->runOn([$this->boundedConstant('\\FOO', removed: '8.0')], '7.4')->hasFailures());
+    }
+
+    public function testGapBetweenSplitDeclarationsFails(): void
+    {
+        $declarations = [$this->boundedConstant('\\FOO', removed: '8.0'), $this->boundedConstant('\\FOO', since: '8.1')];
+
+        $result = $this->runOn($declarations, '8.0');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('(@removed 8.0; @since 8.1)', $result->getFailures()['\\FOO']);
+        $this->assertFalse($this->runOn($declarations, '7.4')->hasFailures());
+        $this->assertFalse($this->runOn($declarations, '8.1')->hasFailures());
+    }
+
+    public function testConstantWithoutVersionBoundsPassesEverywhere(): void
+    {
+        $declarations = [$this->makeGlobalConstant('\\FOO')];
+
+        $this->assertFalse($this->runOn($declarations, PhpVersions::EARLIEST->value)->hasFailures());
+        $this->assertFalse($this->runOn($declarations, PhpVersions::LATEST->value)->hasFailures());
     }
 }

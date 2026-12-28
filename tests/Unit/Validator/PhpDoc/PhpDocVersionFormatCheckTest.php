@@ -229,4 +229,117 @@ class PhpDocVersionFormatCheckTest extends PhpDocCheckTestCase
         $result = $check->run($stubs, '\\TestClass', PhpVersions::LATEST->value);
         $this->assertFalse($result->hasFailures(), 'Known problem should suppress the failure');
     }
+
+    // ── Global constants ──────────────────────────────────────────────────────
+
+    private function makePhpDocConstant(string $id, ?string $phpDoc): \StubTests\Framework\Model\PHPConstant
+    {
+        $constant = $this->makeGlobalConstant($id);
+        if ($phpDoc !== null) {
+            $constant->initStubsMetadata()->setPhpDoc($phpDoc);
+        }
+
+        return $constant;
+    }
+
+    /**
+     * @param list<\StubTests\Framework\Model\PHPConstant> $constants
+     * @param list<\StubTests\Framework\Model\PHPFunction> $functions
+     */
+    private function makeStubs(array $constants, array $functions = []): \StubTests\Framework\Storage\StubDataQueryInterface
+    {
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getClasses')->willReturn([]);
+        $stubs->method('getInterfaces')->willReturn([]);
+        $stubs->method('getEnums')->willReturn([]);
+        $stubs->method('getFunctions')->willReturn($functions);
+        $stubs->method('getConstants')->willReturn($constants);
+
+        return $stubs;
+    }
+
+    public function testConstantWithPatchVersionIsFailure(): void
+    {
+        $constant = $this->makePhpDocConstant('\\SQLITE3_DETERMINISTIC', "/**\n * @since 7.1.4\n */");
+
+        $result = PhpDocVersionFormatCheck::forGlobalConstants()
+            ->run($this->makeStubs([$constant]), '\\SQLITE3_DETERMINISTIC', PhpVersions::LATEST->value);
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('7.1.4', $result->getFailures()['\\SQLITE3_DETERMINISTIC']);
+    }
+
+    #[DataProvider('validVersionProvider')]
+    public function testConstantWithValidVersionSucceeds(string $tag, string $version): void
+    {
+        $constant = $this->makePhpDocConstant('\\FOO', "/**\n * @{$tag} {$version}\n */");
+
+        $result = PhpDocVersionFormatCheck::forGlobalConstants()->run($this->makeStubs([$constant]), '\\FOO', PhpVersions::LATEST->value);
+
+        $this->assertFalse($result->hasFailures());
+    }
+
+    public function testConstantWithoutPhpDocOrMissingSucceeds(): void
+    {
+        $stubs = $this->makeStubs([$this->makePhpDocConstant('\\FOO', null)]);
+        $check = PhpDocVersionFormatCheck::forGlobalConstants();
+
+        $this->assertFalse($check->run($stubs, '\\FOO', PhpVersions::LATEST->value)->hasFailures());
+        $this->assertFalse($check->run($stubs, '\\MISSING', PhpVersions::LATEST->value)->hasFailures());
+    }
+
+    public function testEveryDeclarationOfAVersionSplitConstantIsChecked(): void
+    {
+        // findConstantById() keeps only one declaration; the patch version is on the other.
+        $first = $this->makePhpDocConstant('\\FOO', "/**\n * @since 8.0.3\n */");
+        $second = $this->makePhpDocConstant('\\FOO', "/**\n * @since 8.1\n */");
+
+        $result = PhpDocVersionFormatCheck::forGlobalConstants()->run($this->makeStubs([$first, $second]), '\\FOO', PhpVersions::LATEST->value);
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('8.0.3', $result->getFailures()['\\FOO']);
+    }
+
+    public function testConstantLookupDoesNotFallBackToAFunctionWithTheSameId(): void
+    {
+        // A clean constant and a function with the same id whose phpDoc is wrong: each instance
+        // must judge only its own kind.
+        $constant = $this->makePhpDocConstant('\\FOO', "/**\n * @since 8.0\n */");
+        $function = $this->makePhpDocFunction('\\FOO', "/**\n * @since 8.0.1\n */");
+        $stubs = $this->makeStubs([$constant], [$function]);
+
+        $this->assertFalse(PhpDocVersionFormatCheck::forGlobalConstants()->run($stubs, '\\FOO', PhpVersions::LATEST->value)->hasFailures());
+        $this->assertTrue((new PhpDocVersionFormatCheck())->run($stubs, '\\FOO', PhpVersions::LATEST->value)->hasFailures());
+    }
+
+    public function testDefaultInstanceDoesNotCheckConstants(): void
+    {
+        // Constants are checked only through forGlobalConstants(); the default lookup stays as it was.
+        $constant = $this->makePhpDocConstant('\\FOO', "/**\n * @since 7.1.4\n */");
+
+        $this->assertFalse((new PhpDocVersionFormatCheck())->run($this->makeStubs([$constant]), '\\FOO', PhpVersions::LATEST->value)->hasFailures());
+    }
+
+    public function testKnownProblemForGlobalConstantSkipsCheck(): void
+    {
+        KnownProblemsRegistry::reset();
+        $provider = $this->createStub(\StubTests\Framework\Validator\KnownProblems\KnownProblemsProvider::class);
+        $provider->method('getProblems')->willReturn([
+            new ProblemDefinition(
+                entityType: EntityType::GLOBAL_CONSTANT,
+                entityId: '\\FOO',
+                type: ProblemType::INTERNAL_IMPLEMENTATION,
+                affectedChecks: [CheckType::PHPDOC_VERSION_FORMAT],
+                versionRange: new PhpVersionRange(PhpVersions::EARLIEST, PhpVersions::LATEST),
+                reason: 'test'
+            ),
+        ]);
+        $registry = KnownProblemsRegistry::getInstance($provider);
+        $constant = $this->makePhpDocConstant('\\FOO', "/**\n * @since 7.1.4\n */");
+
+        $result = PhpDocVersionFormatCheck::forGlobalConstants($registry)->run($this->makeStubs([$constant]), '\\FOO', PhpVersions::LATEST->value);
+
+        $this->assertFalse($result->hasFailures());
+        $this->assertStringContainsString('skipped', $result->getSuccesses()[0]);
+    }
 }

@@ -5,6 +5,7 @@ namespace StubTests\Unit\Validator;
 use StubTests\Framework\Model\PHPClass;
 use StubTests\Framework\Model\PHPConstant;
 use StubTests\Framework\Storage\StubDataQueryInterface;
+use StubTests\Framework\Validator\Contracts\LookupKind;
 use StubTests\Framework\Validator\Services\EntityLookupService;
 use StubTests\Framework\Validator\KnownProblems\EntityType;
 
@@ -341,5 +342,42 @@ class EntityLookupServiceTest extends CheckTestCase
         $service->findClassById($storage, '\\DateTime');
         EntityLookupService::clearIndexCache();
         $this->assertSame($class, $service->findClassById($storage, '\\DateTime'));
+    }
+
+    // ── findAllById ──────────────────────────────────────────────────────────
+
+    public function testFindAllByIdReturnsEveryVersionSplitDeclaration(): void
+    {
+        // findFunctionById() keeps one declaration per id; findAllById() must keep all of them.
+        $old = $this->makeFunction('\\bcdiv', removedVersion: '8.0');
+        $new = $this->makeFunction('\\bcdiv', sinceVersion: '8.0');
+        $other = $this->makeFunction('\\bcadd');
+        $storage = $this->createMockStorage(functions: [$old, $other, $new]);
+
+        $this->assertSame([$old, $new], $this->service->findAllById($storage, LookupKind::FUNCTION, '\\bcdiv'));
+    }
+
+    public function testFindAllByIdMatchesExactly(): void
+    {
+        $storage = $this->createMockStorage(classes: [$this->makeClass('\\DateTime')]);
+
+        $this->assertSame([], $this->service->findAllById($storage, LookupKind::CLASS_TYPE, '\\datetime'));
+        $this->assertSame([], $this->service->findAllById($storage, LookupKind::CLASS_TYPE, '\\Missing'));
+    }
+
+    public function testFindAllByIdDispatchesEachKindToItsGetter(): void
+    {
+        $class = $this->makeClass('\\X');
+        $enum = $this->makeEnum('\\X');
+        $interface = $this->makeInterface('\\X');
+        $function = $this->makeFunction('\\X');
+        $constant = $this->makeGlobalConstant('\\X');
+        $storage = $this->createMockStorage([$class], [$enum], [$interface], [$function], [$constant]);
+
+        $this->assertSame([$class], $this->service->findAllById($storage, LookupKind::CLASS_TYPE, '\\X'));
+        $this->assertSame([$enum], $this->service->findAllById($storage, LookupKind::ENUM_TYPE, '\\X'));
+        $this->assertSame([$interface], $this->service->findAllById($storage, LookupKind::INTERFACE_TYPE, '\\X'));
+        $this->assertSame([$function], $this->service->findAllById($storage, LookupKind::FUNCTION, '\\X'));
+        $this->assertSame([$constant], $this->service->findAllById($storage, LookupKind::CONSTANT, '\\X'));
     }
 }
