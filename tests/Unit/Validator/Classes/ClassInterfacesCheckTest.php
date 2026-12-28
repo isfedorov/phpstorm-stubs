@@ -5,6 +5,7 @@ namespace StubTests\Unit\Validator\Classes;
 use StubTests\Framework\Model\PHPInterface;
 use StubTests\Framework\Validator\Classes\ClassInterfacesCheck;
 use StubTests\Framework\Validator\KnownProblemsRegistry;
+use StubTests\Framework\Validator\Services\EntityLookupService;
 use StubTests\Unit\Validator\CheckTestCase;
 use StubTests\Framework\Validator\KnownProblems\CheckType;
 use StubTests\Framework\Validator\KnownProblems\EntityType;
@@ -21,6 +22,7 @@ class ClassInterfacesCheckTest extends CheckTestCase
     {
         parent::setUp();
         KnownProblemsRegistry::reset();
+        EntityLookupService::clearIndexCache();
         $this->check = new ClassInterfacesCheck();
     }
 
@@ -122,32 +124,134 @@ class ClassInterfacesCheckTest extends CheckTestCase
     public function testTransitiveInterfaceFromReflectionDoesNotCauseFalsePositive(): void
     {
         // PHP reflection getInterfaces() returns ALL interfaces including transitive ones.
-        // If a class declares `implements Iterator` and Iterator extends Traversable,
-        // reflection reports both [Iterator, Traversable]. Stubs only declare [Iterator].
-        // The check should pass because Traversable is NOT declared in stubs — we only
-        // check that what stubs declare exists in reflection, not that stubs declare
-        // everything reflection reports.
+        // Generator declares `implements Iterator`, and Iterator extends Traversable in the stubs,
+        // so reflection's [Iterator, Traversable] is matched: Traversable is reachable, and the
+        // stub does not have to repeat it in its own `implements` clause.
         $className = '\Generator';
-        $iterator = $this->makeLinkedInterface('\Iterator');
-        $traversable = $this->makeLinkedInterface('\Traversable');
+        $reflectionClass = $this->createMockClassWithProperties($className, null, null, null, [], null, [
+            $this->makeLinkedInterface('\Iterator'),
+            $this->makeLinkedInterface('\Traversable'),
+        ]);
 
-        // Reflection: Generator implements both (Iterator + transitive Traversable)
-        $reflectionClass = $this->createMockClassWithProperties($className, null, null, null, [], null, [$iterator, $traversable]);
-
-        // Stubs: Generator only declares Iterator directly
-        $stubIterator = $this->makeLinkedInterface('\Iterator');
+        $stubTraversable = $this->makeLinkedInterface('\Traversable');
+        $stubIterator = $this->makeInterface('\Iterator', parentInterfaces: [$stubTraversable]);
         $stubClass = $this->createMockClassWithProperties($className, null, null, null, [], null, [$stubIterator]);
 
         $reflectionProvider = $this->createMockReflectionProvider([], [$reflectionClass]);
         $stubsManager = $this->createMockStorageManager();
         $stubsManager->method('getClasses')->willReturn([$stubClass]);
+        $stubsManager->method('getInterfaces')->willReturn([$stubIterator, $stubTraversable]);
 
         $check = new ClassInterfacesCheck($reflectionProvider);
         $result = $check->run($stubsManager, $className, '8.0');
 
-        // Iterator IS in reflection's full list, so stubs' declaration is valid → passes
         $this->assertFalse($result->hasFailures());
         $this->assertEquals(1, $result->getSuccessCount());
+    }
+
+    // ── Reflection → stubs ────────────────────────────────────────────────────
+
+    /**
+     * @param array<string, list<string>> $reflectionInterfaces class id => every interface reflection reports
+     * @param list<\StubTests\Framework\Model\BasePHPElement> $stubClasses
+     * @param list<PHPInterface> $stubInterfaces
+     */
+    private function runBothWays(array $reflectionInterfaces, array $stubClasses, array $stubInterfaces, string $classId, string $phpVersion): \StubTests\Framework\Validator\Contracts\CheckResultSet
+    {
+        $reflectionClasses = [];
+        foreach ($reflectionInterfaces as $id => $interfaceIds) {
+            $reflectionClasses[] = $this->makeClass($id, interfaces: array_map(fn (string $i) => $this->makeLinkedInterface($i), $interfaceIds));
+        }
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getClasses')->willReturn($stubClasses);
+        $stubsManager->method('getInterfaces')->willReturn($stubInterfaces);
+
+        return (new ClassInterfacesCheck($this->createMockReflectionProvider([], $reflectionClasses)))->run($stubsManager, $classId, $phpVersion);
+    }
+
+    public function testInterfaceAddedByANewPhpVersionButMissingFromStubIsFailure(): void
+    {
+        // The realistic case: PHP 8.0 made DatePeriod implement IteratorAggregate; a stub that
+        // still declares only Traversable must fail, which the stubs→reflection direction misses.
+        $traversable = $this->makeLinkedInterface('\Traversable');
+        $stub = $this->makeClass('\DatePeriod', interfaces: [$traversable]);
+
+        $result = $this->runBothWays(['\DatePeriod' => ['\IteratorAggregate', '\Traversable']], [$stub], [$traversable], '\DatePeriod', '8.0');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $message = $result->getFailures()['\DatePeriod'];
+        $this->assertStringContainsString('the stubs do not declare, directly or through a parent class or interface: IteratorAggregate', $message);
+        $this->assertStringNotContainsString('not in reflection', $message);
+    }
+
+    public function testInterfacesInheritedFromParentClassesAreReachable(): void
+    {
+        // RuntimeException → Exception implements Throwable (Throwable extends Stringable).
+        $stringable = $this->makeLinkedInterface('\Stringable');
+        $throwable = $this->makeInterface('\Throwable', parentInterfaces: [$stringable]);
+        $exception = $this->makeClass('\Exception', interfaces: [$throwable]);
+        $runtime = $this->makeClass('\RuntimeException', parentClass: $exception);
+        $stubClasses = [$runtime, $exception];
+
+        $passes = $this->runBothWays(['\RuntimeException' => ['\Throwable', '\Stringable']], $stubClasses, [$throwable, $stringable], '\RuntimeException', '8.0');
+        $this->assertFalse($passes->hasFailures());
+
+        // Without the parent class in the stubs, nothing is inherited.
+        $orphan = $this->runBothWays(['\RuntimeException' => ['\Throwable', '\Stringable']], [$runtime], [$throwable, $stringable], '\RuntimeException', '8.0');
+        $this->assertStringContainsString('do not declare, directly or through a parent class or interface: Stringable, Throwable', $orphan->getFailures()['\RuntimeException']);
+    }
+
+    public function testAncestorsAreFollowedWhateverTheirVersionRange(): void
+    {
+        // ParseError extends CompileError (@since 7.3) extends Error implements Throwable. In 7.0
+        // reflection still reports Throwable for ParseError, and the stubs cannot say otherwise.
+        $throwable = $this->makeLinkedInterface('\Throwable');
+        $error = $this->makeClass('\Error', interfaces: [$throwable]);
+        $compileError = $this->makeClass('\CompileError', parentClass: $error);
+        $compileError->initStubsMetadata()->setSinceVersion('7.3');
+        $parseError = $this->makeClass('\ParseError', parentClass: $compileError);
+
+        $result = $this->runBothWays(['\ParseError' => ['\Throwable']], [$parseError, $compileError, $error], [$throwable], '\ParseError', '7.0');
+
+        $this->assertFalse($result->hasFailures());
+    }
+
+    public function testOnlyTheOwnDeclarationAvailableInTheVersionIsFollowed(): void
+    {
+        $countable = $this->makeLinkedInterface('\Countable');
+        $before = $this->makeClass('\Foo');
+        $before->initStubsMetadata()->setRemovedVersion('8.0');
+        $after = $this->makeClass('\Foo', interfaces: [$countable]);
+        $after->initStubsMetadata()->setSinceVersion('8.0');
+
+        // 7.4: only the declaration without Countable is valid, so reflection's Countable is missing.
+        $result = $this->runBothWays(['\Foo' => ['\Countable']], [$before, $after], [$countable], '\Foo', '7.4');
+        $this->assertStringContainsString('do not declare, directly or through a parent class or interface: Countable', $result->getFailures()['\Foo']);
+
+        $this->assertFalse($this->runBothWays(['\Foo' => ['\Countable']], [$before, $after], [$countable], '\Foo', '8.0')->hasFailures());
+    }
+
+    public function testOwnDeclarationsOutsideTheVersionAreStillJudged(): void
+    {
+        // A @since that is too late is EntityExistsCheck's failure to report. This check still
+        // follows the declaration, rather than reporting every interface as missing.
+        $countable = $this->makeLinkedInterface('\Countable');
+        $stub = $this->makeClass('\Foo', interfaces: [$countable]);
+        $stub->initStubsMetadata()->setSinceVersion('8.0');
+
+        $this->assertFalse($this->runBothWays(['\Foo' => ['\Countable']], [$stub], [$countable], '\Foo', '7.4')->hasFailures());
+    }
+
+    public function testBothDirectionsAreReportedTogether(): void
+    {
+        $fake = $this->makeLinkedInterface('\FakeInterface');
+        $stub = $this->makeClass('\MyClass', interfaces: [$fake]);
+
+        $result = $this->runBothWays(['\MyClass' => ['\Countable']], [$stub], [], '\MyClass', '8.0');
+
+        $message = $result->getFailures()['\MyClass'];
+        $this->assertStringContainsString('stubs declare interface(s) not in reflection: FakeInterface', $message);
+        $this->assertStringContainsString('do not declare, directly or through a parent class or interface: Countable', $message);
     }
 
     public function testClassWithMultipleMatchingInterfaces(): void

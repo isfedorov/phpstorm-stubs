@@ -11,6 +11,7 @@ use StubTests\Framework\Validator\KnownProblems\EntityType;
 use StubTests\Framework\Validator\KnownProblems\ProblemDefinition;
 use StubTests\Framework\Validator\KnownProblems\ProblemType;
 use StubTests\Framework\Validator\KnownProblemsRegistry;
+use StubTests\Framework\Validator\Services\EntityLookupService;
 use StubTests\Unit\Validator\CheckTestCase;
 
 /**
@@ -23,6 +24,7 @@ class EnumInterfacesCheckTest extends CheckTestCase
     {
         parent::setUp();
         KnownProblemsRegistry::reset();
+        EntityLookupService::clearIndexCache();
     }
 
     protected function tearDown(): void
@@ -130,24 +132,48 @@ class EnumInterfacesCheckTest extends CheckTestCase
         $this->assertStringContainsString('not in reflection', $failures[$enumId]);
     }
 
-    public function testMissingInterfaceInStubsDoesNotFail(): void
+    public function testInheritedInterfaceIsNotReportedAsMissing(): void
     {
-        // Reflection reports UnitEnum and BackedEnum (transitively), stub only declares BackedEnum.
-        // This is fine — we only check spurious stubs entries, not missing ones.
+        // Reflection reports UnitEnum and BackedEnum; the stub declares only BackedEnum, which
+        // extends UnitEnum in the stubs, so UnitEnum is reachable and nothing is missing.
         $enumId = '\Dom\AdjacentPosition';
-        $backedEnum = $this->makeInterface('\BackedEnum');
         $unitEnum = $this->makeInterface('\UnitEnum');
+        $backedEnum = $this->makeInterface('\BackedEnum', parentInterfaces: [$unitEnum]);
 
-        $reflEnum = $this->makeEnum($enumId, interfaces: [$backedEnum, $unitEnum]);
-        $stubEnum = $this->makeEnum($enumId, interfaces: [$backedEnum]);  // UnitEnum omitted (inherited transitively)
+        $reflEnum = $this->makeEnum($enumId, interfaces: [$this->makeInterface('\BackedEnum'), $this->makeInterface('\UnitEnum')]);
+        $stubEnum = $this->makeEnum($enumId, interfaces: [$backedEnum]);
 
         $provider = $this->createMockReflectionProviderWithEnums([$reflEnum]);
         $stubs = $this->createMockStorageManager();
         $stubs->method('getEnums')->willReturn([$stubEnum]);
+        $stubs->method('getInterfaces')->willReturn([$backedEnum, $unitEnum]);
 
         $result = (new ClassInterfacesCheck(reflectionProvider: $provider, entityTypeConfig: EntityTypeConfig::forEnum()))->run($stubs, $enumId, '8.1');
 
         $this->assertFalse($result->hasFailures());
+    }
+
+    public function testInterfaceReflectionReportsButStubsLackIsFailure(): void
+    {
+        // Same enum, but the stubs' BackedEnum does not extend UnitEnum: UnitEnum is unreachable.
+        $enumId = '\Dom\AdjacentPosition';
+        $backedEnum = $this->makeInterface('\BackedEnum');
+
+        $reflEnum = $this->makeEnum($enumId, interfaces: [$this->makeInterface('\BackedEnum'), $this->makeInterface('\UnitEnum')]);
+        $stubEnum = $this->makeEnum($enumId, interfaces: [$backedEnum]);
+
+        $provider = $this->createMockReflectionProviderWithEnums([$reflEnum]);
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getEnums')->willReturn([$stubEnum]);
+        $stubs->method('getInterfaces')->willReturn([$backedEnum]);
+
+        $result = (new ClassInterfacesCheck(reflectionProvider: $provider, entityTypeConfig: EntityTypeConfig::forEnum()))->run($stubs, $enumId, '8.1');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString(
+            'reflection reports interface(s) the stubs do not declare, directly or through a parent class or interface: UnitEnum',
+            $result->getFailures()[$enumId]
+        );
     }
 
     // ── Known problems ────────────────────────────────────────────────────────
