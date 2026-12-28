@@ -11,6 +11,7 @@ use StubTests\Framework\Validator\KnownProblems\EntityType;
 use StubTests\Framework\Validator\KnownProblems\ProblemDefinition;
 use StubTests\Framework\Validator\KnownProblems\ProblemType;
 use StubTests\Framework\Validator\KnownProblemsRegistry;
+use StubTests\Framework\Validator\Services\EntityLookupService;
 use StubTests\Unit\Validator\CheckTestCase;
 
 class InterfaceParentInterfacesCheckTest extends CheckTestCase
@@ -19,11 +20,13 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
     {
         parent::setUp();
         KnownProblemsRegistry::reset();
+        EntityLookupService::clearIndexCache();
     }
 
     protected function tearDown(): void
     {
         KnownProblemsRegistry::reset();
+        EntityLookupService::clearIndexCache();
         parent::tearDown();
     }
 
@@ -41,11 +44,47 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         return $iface;
     }
 
+    /**
+     * The check under test, with reflection reduced to the given interfaces. Each entry maps an
+     * interface id to its transitive parent ids, as ReflectionClass::getInterfaces() reports them.
+     *
+     * @param array<string, list<string>> $reflectionParents
+     */
+    private function check(array $reflectionParents, ?KnownProblemsRegistry $registry = null): InterfaceParentInterfacesCheck
+    {
+        $interfaces = [];
+        foreach ($reflectionParents as $id => $parentIds) {
+            $interfaces[] = $this->makeInterface($id, parentInterfaces: array_map(fn (string $parentId) => $this->makeInterface($parentId), $parentIds));
+        }
+
+        return new InterfaceParentInterfacesCheck($this->createMockReflectionProviderWithInterfaces($interfaces), $registry);
+    }
+
+    private function withRange(PHPInterface $interface, ?string $since = null, ?string $removed = null): PHPInterface
+    {
+        $metadata = $interface->initStubsMetadata();
+        $metadata->setSinceVersion($since);
+        $metadata->setRemovedVersion($removed);
+
+        return $interface;
+    }
+
+    /**
+     * @param list<PHPInterface> $interfaces
+     */
+    private function stubs(array $interfaces): \StubTests\Framework\Storage\StubDataQueryInterface
+    {
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getInterfaces')->willReturn($interfaces);
+
+        return $stubs;
+    }
+
     // ── supports() ────────────────────────────────────────────────────────────
 
     public function testSupportsAllPhpVersions(): void
     {
-        $check = new InterfaceParentInterfacesCheck();
+        $check = $this->check([]);
         $this->assertTrue($check->supports(PhpVersions::EARLIEST->value));
         $this->assertTrue($check->supports(PhpVersions::PHP_7_0->value));
         $this->assertTrue($check->supports(PhpVersions::PHP_8_0->value));
@@ -59,7 +98,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\MissingInterface', '8.0');
+        $result = $this->check([])->run($stubs, '\MissingInterface', '8.0');
 
         $this->assertTrue($result->hasFailures());
         $this->assertStringContainsString('not found in stubs', $result->getFailures()['\MissingInterface']);
@@ -74,7 +113,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$iface]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\Countable', '8.0');
+        $result = $this->check(['\\Countable' => []])->run($stubs, '\Countable', '8.0');
 
         $this->assertFalse($result->hasFailures());
         $this->assertEquals(1, $result->getSuccessCount());
@@ -91,7 +130,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$outerIteratorStub, $iteratorStub]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\OuterIterator', '8.0');
+        $result = $this->check(['\\OuterIterator' => ['\\Iterator']])->run($stubs, '\OuterIterator', '8.0');
 
         $this->assertFalse($result->hasFailures());
         $this->assertEquals(1, $result->getSuccessCount());
@@ -106,7 +145,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$backedEnumStub, $unitEnumStub, $stringableStub]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\BackedEnum', '8.1');
+        $result = $this->check(['\\BackedEnum' => ['\\UnitEnum', '\\Stringable']])->run($stubs, '\BackedEnum', '8.1');
 
         $this->assertFalse($result->hasFailures());
     }
@@ -122,7 +161,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$outerIteratorStub]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\OuterIterator', '8.0');
+        $result = $this->check(['\\OuterIterator' => ['\\Iterator']])->run($stubs, '\OuterIterator', '8.0');
 
         $this->assertTrue($result->hasFailures());
         $failures = $result->getFailures();
@@ -140,7 +179,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$iface]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\MyInterface', '8.0');
+        $result = $this->check(['\\MyInterface' => ['\\InterfaceA', '\\InterfaceB']])->run($stubs, '\MyInterface', '8.0');
 
         $this->assertTrue($result->hasFailures());
         $this->assertCount(2, $result->getFailures());
@@ -158,7 +197,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$seekableStub, $iteratorStub]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\SeekableIterator', '8.0');
+        $result = $this->check(['\\SeekableIterator' => ['\\Iterator', '\\Traversable']])->run($stubs, '\SeekableIterator', '8.0');
 
         $this->assertTrue($result->hasFailures());
         $this->assertStringContainsString('Traversable', array_values($result->getFailures())[0]);
@@ -174,7 +213,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$ifaceC, $ifaceB, $ifaceA]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\InterfaceC', '8.0');
+        $result = $this->check(['\\InterfaceC' => ['\\InterfaceB', '\\InterfaceA']])->run($stubs, '\InterfaceC', '8.0');
 
         $this->assertFalse($result->hasFailures());
     }
@@ -189,7 +228,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$ifaceC, $ifaceB]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\InterfaceC', '8.0');
+        $result = $this->check(['\\InterfaceC' => ['\\InterfaceB', '\\InterfaceA']])->run($stubs, '\InterfaceC', '8.0');
 
         $this->assertTrue($result->hasFailures());
         $this->assertStringContainsString('InterfaceA', array_values($result->getFailures())[0]);
@@ -208,7 +247,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs->method('getInterfaces')->willReturn([$ifaceA, $ifaceB]);
 
         // Must complete without infinite recursion
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\IfaceA', '8.0');
+        $result = $this->check(['\\IfaceA' => ['\\IfaceB']])->run($stubs, '\IfaceA', '8.0');
 
         $this->assertFalse($result->hasFailures());
     }
@@ -225,12 +264,124 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$iface]);
 
-        $result = (new InterfaceParentInterfacesCheck())->run($stubs, '\MyInterface', '8.0');
+        $result = $this->check(['\\MyInterface' => ['\\SharedParent']])->run($stubs, '\MyInterface', '8.0');
 
         $this->assertTrue($result->hasFailures());
         // 'SharedParent' should only appear once in the failures list
         $allMessages = implode('', $result->getFailures());
         $this->assertEquals(1, substr_count($allMessages, 'SharedParent'));
+    }
+
+    // ── Comparison with reflection ────────────────────────────────────────────
+
+    public function testInterfaceNotFoundInReflectionIsFailure(): void
+    {
+        $result = $this->check([])->run($this->stubs([$this->makeInterface('\Countable')]), '\Countable', '8.0');
+
+        self::assertSame(['\Countable' => 'Interface \Countable not found in reflection data'], $result->getFailures());
+    }
+
+    public function testStubParentAbsentFromReflectionIsFailure(): void
+    {
+        // The wrong-stub example from the review: SeekableIterator does not extend Countable.
+        $traversable = $this->makeInterface('\Traversable');
+        $iterator = $this->makeInterface('\Iterator', parentInterfaces: [$traversable]);
+        $countable = $this->makeInterface('\Countable');
+        $seekable = $this->makeInterface('\SeekableIterator', parentInterfaces: [$iterator, $countable]);
+
+        $result = $this->check(['\SeekableIterator' => ['\Iterator', '\Traversable']])
+            ->run($this->stubs([$seekable, $iterator, $traversable, $countable]), '\SeekableIterator', '8.0');
+
+        self::assertSame(1, $result->getFailureCount());
+        $message = $result->getFailures()['\SeekableIterator:reflection'];
+        self::assertStringContainsString('parent interfaces differ from PHP 8.0', $message);
+        self::assertStringContainsString('reflection does not have: \Countable', $message);
+        self::assertStringNotContainsString('the stubs do not declare', $message);
+    }
+
+    public function testReflectionParentMissingFromStubsIsFailure(): void
+    {
+        $traversable = $this->makeInterface('\Traversable');
+        $iterator = $this->makeInterface('\Iterator', parentInterfaces: [$traversable]);
+        $seekable = $this->makeInterface('\SeekableIterator');
+
+        $result = $this->check(['\SeekableIterator' => ['\Iterator', '\Traversable']])
+            ->run($this->stubs([$seekable, $iterator, $traversable]), '\SeekableIterator', '8.0');
+
+        self::assertSame(1, $result->getFailureCount());
+        $message = $result->getFailures()['\SeekableIterator:reflection'];
+        self::assertStringContainsString('the stubs do not declare, directly or inherited: \Iterator, \Traversable', $message);
+        self::assertStringNotContainsString('reflection does not have', $message);
+    }
+
+    public function testInheritedParentsAreComparedTransitively(): void
+    {
+        // Reflection lists Traversable too, although SeekableIterator only extends Iterator.
+        $traversable = $this->makeInterface('\Traversable');
+        $iterator = $this->makeInterface('\Iterator', parentInterfaces: [$traversable]);
+        $seekable = $this->makeInterface('\SeekableIterator', parentInterfaces: [$iterator]);
+        $stubs = $this->stubs([$seekable, $iterator, $traversable]);
+
+        $matching = $this->check(['\SeekableIterator' => ['\Iterator', '\Traversable']])->run($stubs, '\SeekableIterator', '8.0');
+        self::assertFalse($matching->hasFailures());
+        self::assertSame(1, $matching->getSuccessCount());
+
+        $directOnly = $this->check(['\SeekableIterator' => ['\Iterator']])->run($stubs, '\SeekableIterator', '8.0');
+        self::assertStringContainsString('reflection does not have: \Traversable', $directOnly->getFailures()['\SeekableIterator:reflection']);
+    }
+
+    public function testParentUnavailableInTheVersionIsDropped(): void
+    {
+        // `Throwable extends Stringable`, and Stringable is @since 8.0.
+        $stringable = $this->withRange($this->makeInterface('\Stringable'), since: '8.0');
+        $throwable = $this->makeInterface('\Throwable', parentInterfaces: [$stringable]);
+        $stubs = $this->stubs([$throwable, $stringable]);
+
+        self::assertFalse($this->check(['\Throwable' => []])->run($stubs, '\Throwable', '7.4')->hasFailures());
+        self::assertFalse($this->check(['\Throwable' => ['\Stringable']])->run($stubs, '\Throwable', '8.0')->hasFailures());
+
+        $missingAt80 = $this->check(['\Throwable' => []])->run($stubs, '\Throwable', '8.0');
+        self::assertStringContainsString('reflection does not have: \Stringable', $missingAt80->getFailures()['\Throwable:reflection']);
+    }
+
+    public function testPhpStormOnlyParentIsIgnored(): void
+    {
+        // The stubs write `Traversable extends iterable`; ClassHierarchyResolver links it to the
+        // PhpStorm-only \iterable stub, which reflection never reports.
+        $iterable = $this->makeInterface('\iterable');
+        $traversable = $this->makeInterface('\Traversable', parentInterfaces: [$iterable]);
+
+        $result = $this->check(['\Traversable' => []])->run($this->stubs([$traversable, $iterable]), '\Traversable', '8.0');
+
+        self::assertFalse($result->hasFailures());
+        self::assertSame(['\iterable', '\IntBackedEnum', '\StringBackedEnum'], InterfaceParentInterfacesCheck::PHPSTORM_ONLY_INTERFACES);
+    }
+
+    public function testOnlyTheDeclarationAvailableInTheVersionIsFollowed(): void
+    {
+        $a = $this->makeInterface('\A');
+        $b = $this->makeInterface('\B');
+        $before = $this->withRange($this->makeInterface('\Foo', parentInterfaces: [$a]), removed: '8.0');
+        $after = $this->withRange($this->makeInterface('\Foo', parentInterfaces: [$b]), since: '8.0');
+        $stubs = $this->stubs([$before, $after, $a, $b]);
+
+        self::assertFalse($this->check(['\Foo' => ['\A']])->run($stubs, '\Foo', '7.4')->hasFailures());
+        self::assertFalse($this->check(['\Foo' => ['\B']])->run($stubs, '\Foo', '8.0')->hasFailures());
+
+        $message = $this->check(['\Foo' => ['\A']])->run($stubs, '\Foo', '8.0')->getFailures()['\Foo:reflection'];
+        self::assertStringContainsString('the stubs do not declare, directly or inherited: \A', $message);
+        self::assertStringContainsString('reflection does not have: \B', $message);
+    }
+
+    public function testUnresolvedParentIsReportedOnceNotAlsoAsAReflectionMismatch(): void
+    {
+        // The parent is declared but not in the stubs: part 1 reports it; it still counts as
+        // declared, so the reflection comparison stays quiet.
+        $outer = $this->makeInterface('\OuterIterator', parentInterfaces: [$this->makeUnresolvedParent('Iterator')]);
+
+        $result = $this->check(['\OuterIterator' => ['\Iterator']])->run($this->stubs([$outer]), '\OuterIterator', '8.0');
+
+        self::assertSame(['\OuterIterator:parent:Iterator'], array_keys($result->getFailures()));
     }
 
     // ── Known problems ────────────────────────────────────────────────────────
@@ -259,7 +410,7 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$iface]);
 
-        $result = (new InterfaceParentInterfacesCheck(null, $registry))->run($stubs, $interfaceId, '8.0');
+        $result = $this->check([], $registry)->run($stubs, $interfaceId, '8.0');
 
         $this->assertFalse($result->hasFailures());
         $this->assertStringContainsString('skipped', $result->getSuccesses()[0]);
