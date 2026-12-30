@@ -2,6 +2,7 @@
 
 // Start of gettext v.
 use JetBrains\PhpStorm\Internal\LanguageLevelTypeAware;
+use JetBrains\PhpStorm\Internal\PhpStormStubsElementAvailable;
 use JetBrains\PhpStorm\Pure;
 
 /**
@@ -15,7 +16,10 @@ use JetBrains\PhpStorm\Pure;
  * domain, after possibly changing it.
  * @throws \ValueError Throws a ValueError if domain is the empty string.
  */
-function textdomain(?string $domain = null): string {}
+function textdomain(
+    #[PhpStormStubsElementAvailable(from: '5.3', to: '8.3')] ?string $domain,
+    #[PhpStormStubsElementAvailable(from: '8.4')] ?string $domain = null
+): string {}
 
 /**
  * Lookup a message in the current domain
@@ -82,7 +86,11 @@ function dcgettext(string $domain, string $message, int $category): string {}
  * </p>
  * @return string|false The full pathname for the <i>domain</i> currently being set.
  */
-function bindtextdomain(string $domain, #[LanguageLevelTypeAware(['8.0' => 'string|null'], default: 'string')] $directory = null): string|false {}
+function bindtextdomain(
+    string $domain,
+    #[PhpStormStubsElementAvailable(from: '5.3', to: '8.3')] #[LanguageLevelTypeAware(['8.0' => 'string|null'], default: 'string')] $directory,
+    #[PhpStormStubsElementAvailable(from: '8.4')] ?string $directory = null
+): string|false {}
 
 /**
  * Plural version of gettext
@@ -140,6 +148,10 @@ function dcngettext(string $domain, string $singular, string $plural, int $count
  * @return string|false A string on success.
  * @throws \ValueError Throws a ValueError if domain is the empty string.
  */
-function bind_textdomain_codeset(string $domain, #[LanguageLevelTypeAware(['8.0' => 'string|null'], default: 'string')] $codeset = null): string|false {}
+function bind_textdomain_codeset(
+    string $domain,
+    #[PhpStormStubsElementAvailable(from: '5.3', to: '8.3')] #[LanguageLevelTypeAware(['8.0' => 'string|null'], default: 'string')] $codeset,
+    #[PhpStormStubsElementAvailable(from: '8.4')] ?string $codeset = null
+): string|false {}
 
 // End of gettext v.

@@ -826,7 +826,7 @@ class ZipArchive implements Countable
     #[TentativeType]
     public function addEmptyDir(
         #[LanguageLevelTypeAware(['8.0' => 'string'], default: '')] $dirname,
-        #[PhpStormStubsElementAvailable(from: '8.0')] #[LanguageLevelTypeAware(['8.0' => 'int'], default: '')] $flags = 0
+        #[PhpStormStubsElementAvailable(from: '8.0')] int $flags = 0
     ): bool {}
 
     /**
@@ -847,7 +847,7 @@ class ZipArchive implements Countable
     public function addFromString(
         #[LanguageLevelTypeAware(['8.0' => 'string'], default: '')] $name,
         #[LanguageLevelTypeAware(['8.0' => 'string'], default: '')] $content,
-        #[PhpStormStubsElementAvailable(from: '8.0')] #[LanguageLevelTypeAware(['8.0' => 'int'], default: '')] $flags = 8192
+        #[PhpStormStubsElementAvailable(from: '8.0')] int $flags = 8192
     ): bool {}
 
     /**
@@ -875,7 +875,7 @@ class ZipArchive implements Countable
         #[LanguageLevelTypeAware(['8.0' => 'string'], default: '')] $entryname = '',
         #[LanguageLevelTypeAware(['8.0' => 'int'], default: '')] $start = 0,
         #[LanguageLevelTypeAware(['8.0' => 'int'], default: '')] $length = 0,
-        #[PhpStormStubsElementAvailable(from: '8.0')] #[LanguageLevelTypeAware(['8.0' => 'int'], default: '')] $flags = 8192
+        #[PhpStormStubsElementAvailable(from: '8.0')] int $flags = 8192
     ): bool {}
 
     /**

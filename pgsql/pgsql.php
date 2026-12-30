@@ -1815,7 +1815,8 @@ function pg_delete(
 function pg_select(
     #[LanguageLevelTypeAware(['8.1' => '\PgSql\Connection'], default: 'resource')] $connection,
     string $table_name,
-    array $conditions = [],
+    #[PhpStormStubsElementAvailable(from: '5.3', to: '8.3')] array $conditions,
+    #[PhpStormStubsElementAvailable(from: '8.4')] array $conditions = [],
     int $flags = PGSQL_DML_EXEC,
     int $mode = PGSQL_ASSOC
 ): array|string|false {}
