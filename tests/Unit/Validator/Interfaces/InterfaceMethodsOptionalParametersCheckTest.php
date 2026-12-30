@@ -137,9 +137,9 @@ class InterfaceMethodsOptionalParametersCheckTest extends CheckTestCase
         $this->assertStringNotContainsString('Class', $failures[$methodId]);
     }
 
-    public function testStubOptionalReflectionRequiredIsNotReported(): void
+    public function testStubOptionalReflectionRequiredIsReportedFromPhp80(): void
     {
-        // One-directional: only reflection-optional → stub must be optional.
+        // Reported from 8.0, when reflection's arginfo became reliable; not before.
         $interfaceId = '\MyInterface';
         $reflIface = $this->makeInterface($interfaceId, [
             $this->makeMethod('doWork', parameters: [$this->makeParam('value', optional: false)]),  // required
@@ -152,9 +152,13 @@ class InterfaceMethodsOptionalParametersCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getInterfaces')->willReturn([$stubIface]);
 
-        $result = (new ClassMethodsOptionalParametersCheck(reflectionProvider: $provider, entityTypeConfig: EntityTypeConfig::forInterface()))->run($stubs, $interfaceId, '8.0');
+        $check = new ClassMethodsOptionalParametersCheck(reflectionProvider: $provider, entityTypeConfig: EntityTypeConfig::forInterface());
 
-        $this->assertFalse($result->hasFailures());
+        $this->assertFalse($check->run($stubs, $interfaceId, '7.4')->hasFailures());
+        $this->assertStringContainsString(
+            'optional in stubs but required in PHP 8.0: $value',
+            $check->run($stubs, $interfaceId, '8.0')->getFailures()['\\MyInterface::doWork']
+        );
     }
 
     // ── Parent interface traversal ────────────────────────────────────────────

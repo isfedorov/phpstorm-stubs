@@ -204,6 +204,30 @@ class PhpDocVersionFormatCheckTest extends PhpDocCheckTestCase
         $this->assertTrue($result->hasFailures());
     }
 
+    public function testEveryDeclarationOfAVersionSplitFunctionIsChecked(): void
+    {
+        // findFunctionById() keeps only the last declaration; the patch version is on the other.
+        $first = $this->makePhpDocFunction('\\foo', "/**\n * @since 8.0.3\n */");
+        $second = $this->makePhpDocFunction('\\foo', "/**\n * @since 8.1\n */");
+
+        $result = $this->runCheck($this->makeStubs([], [$first, $second]), '\\foo');
+
+        $this->assertSame(1, $result->getFailureCount());
+        $this->assertStringContainsString('8.0.3', $result->getFailures()['\\foo']);
+    }
+
+    public function testEveryDeclarationOfAVersionSplitClassIsChecked(): void
+    {
+        $first = $this->makeClass('\\Foo', methods: [$this->makeMethodWithPhpDoc('bar', "/**\n * @since 7.0.7\n */")]);
+        $second = $this->makeClass('\\Foo', phpDoc: "/**\n * @since 8.1\n */");
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getClasses')->willReturn([$first, $second]);
+
+        $result = $this->runCheck($stubs, '\\Foo');
+
+        $this->assertSame(['\\Foo::bar'], array_keys($result->getFailures()));
+    }
+
     // ── Known problems ────────────────────────────────────────────────────────
 
     public function testKnownProblemAtEntityLevelSkipsCheck(): void

@@ -362,7 +362,8 @@ class ClassMethodsReturnTypesCheckTest extends CheckTestCase
             null,
             null,
             null,
-            [$this->makeMethod('children', new StandaloneType('ParentClass|null'))]
+            [$this->makeMethod('children', new StandaloneType('ParentClass|null'))],
+            $this->makeClass('\\ParentClass')
         );
         $stubClass = $this->createMockClassWithProperties(
             $childClassName,
@@ -379,6 +380,29 @@ class ClassMethodsReturnTypesCheckTest extends CheckTestCase
         $result = (new ClassMethodsReturnTypesCheck($provider))->run($stubs, $childClassName, '8.0');
 
         $this->assertFalse($result->hasFailures(), 'static|null from parent should match ParentClass|null in reflection');
+    }
+
+    public function testStaticDoesNotMatchAClassThatIsNotAnAncestor(): void
+    {
+        // Same shape as above, but ParentClass is not an ancestor of ChildClass in reflection:
+        // a stub `static` may not stand for an arbitrary class.
+        $stubMethod = new PHPMethod();
+        $stubMethod->setName('children');
+        $stubMethod->setReturnTypeFromSignature(new StandaloneType('static|null'));
+
+        $reflClass = $this->makeClass(
+            '\\ChildClass',
+            methods: [$this->makeMethod('children', new StandaloneType('ParentClass|null'))],
+            parentClass: $this->makeClass('\\SomethingElse')
+        );
+        $stubClass = $this->makeClass('\\ChildClass', methods: [$stubMethod]);
+
+        $stubs = $this->createMockStorageManager();
+        $stubs->method('getClasses')->willReturn([$stubClass]);
+
+        $result = (new ClassMethodsReturnTypesCheck($this->createMockReflectionProvider([], [$reflClass])))->run($stubs, '\\ChildClass', '8.0');
+
+        $this->assertStringContainsString("reflection has 'ParentClass|null', stubs have 'static|null'", $result->getFailures()['\\ChildClass::children']);
     }
 
     public function testStaticReturnTypeReportsFailureForUnrelatedType(): void

@@ -10,7 +10,7 @@ use StubTests\Framework\Validator\KnownProblems\CheckType;
 use StubTests\Framework\Validator\Services\OptionalParametersComparator;
 
 /**
- * Validates that parameters optional in reflection are also optional in stub methods.
+ * Validates that stub methods mark the same parameters optional as reflection.
  *
  * For each class identified by $entityId the validator:
  * 1. Iterates all methods reported by reflection for the class.
@@ -18,12 +18,10 @@ use StubTests\Framework\Validator\Services\OptionalParametersComparator;
  *    and interfaces), stripping PS_UNRESERVE_PREFIX_ where needed.
  * 3. If the stub method is not found it is silently skipped — existence is
  *    ClassMethodsExistCheck's responsibility.
- * 4. When both sides are found, for each reflection parameter where isOptional()
- *    is true, the corresponding stub parameter (matched by name) must also be
- *    optional (has a default value, is variadic, or has [optional] in PhpDoc).
- *
- * The check is one-directional: reflection-optional → stub must be optional.
- * The reverse is not enforced.
+ * 4. When both sides are found, parameters are compared by name in both directions
+ *    (see OptionalParametersComparator): optional in reflection → must be optional in
+ *    the stub (has a default value, is variadic, or has [optional] in PhpDoc); and from
+ *    PHP 8.0, required in reflection → must not be optional in the stub.
  *
  * Known problems are supported at two granularities:
  * - class-level:  EntityType::CLASS_TYPE + classId + 'OptionalParametersCheck'
@@ -49,7 +47,7 @@ class ClassMethodsOptionalParametersCheck extends AbstractMemberFlagCheck implem
         PHPMethod $stubMethod,
         string $phpVersion
     ): ?string {
-        $mismatches = OptionalParametersComparator::findMismatches(
+        $mismatches = OptionalParametersComparator::describeMismatches(
             $reflMethod->getParameters(),
             $stubMethod->getParameters(),
             $phpVersion
@@ -59,7 +57,6 @@ class ClassMethodsOptionalParametersCheck extends AbstractMemberFlagCheck implem
             return null;
         }
 
-        $paramList = implode(', ', $mismatches);
-        return "Method {$methodEntityId}: parameter(s) optional in PHP {$phpVersion} but not in stubs: {$paramList}";
+        return "Method {$methodEntityId}: " . implode('; ', $mismatches);
     }
 }

@@ -10,11 +10,12 @@ use StubTests\Framework\Validator\KnownProblems\EntityType;
 use StubTests\Framework\Validator\Services\OptionalParametersComparator;
 
 /**
- * Validates that parameters optional in reflection are also optional in stub functions.
+ * Validates that stub functions mark the same parameters optional as reflection.
  *
- * The check is one-directional: if reflection reports a parameter as optional,
- * the stub must also declare it optional. The reverse is not enforced — stubs may
- * legitimately mark additional parameters as optional.
+ * Both directions are compared (see OptionalParametersComparator): a parameter optional
+ * in reflection must be optional in the stub; and from PHP 8.0, when reflection's arginfo
+ * became reliable, a parameter required in reflection must not be optional in the stub
+ * (a default followed by a required parameter counts as required, as in PHP).
  *
  * A stub parameter is considered optional when:
  * - It has a default value in the signature (e.g. `$mode = SORT_REGULAR`), or
@@ -59,18 +60,14 @@ class FunctionOptionalParametersCheck extends AbstractCallableCheck
             return $results;
         }
 
-        $mismatches = OptionalParametersComparator::findMismatches(
+        $mismatches = OptionalParametersComparator::describeMismatches(
             $reflFunction->getParameters(),
             $stubFunction->getParameters(),
             $phpVersion
         );
 
         if (!empty($mismatches)) {
-            $paramList = implode(', ', $mismatches);
-            $results->addFailure(
-                $entityId,
-                "Function {$entityId}: parameter(s) optional in PHP {$phpVersion} but not in stubs: {$paramList}"
-            );
+            $results->addFailure($entityId, "Function {$entityId}: " . implode('; ', $mismatches));
             return $results;
         }
 

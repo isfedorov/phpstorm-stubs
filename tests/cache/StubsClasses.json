@@ -510158,13 +510158,11 @@
                         "isPassedByReference": false,
                         "isDeprecated": false,
                         "hasDefaultValue": true,
-                        "type": "",
+                        "type": "int",
                         "defaultValue": 0,
                         "typeFromPhpDoc": "int",
-                        "languageLevelTypes": {
-                            "8.0": "int"
-                        },
-                        "defaultType": "",
+                        "languageLevelTypes": null,
+                        "defaultType": null,
                         "sinceVersion": "8.0",
                         "removedVersion": null,
                         "deprecatedSinceVersion": null
@@ -510234,13 +510232,11 @@
                         "isPassedByReference": false,
                         "isDeprecated": false,
                         "hasDefaultValue": true,
-                        "type": "",
+                        "type": "int",
                         "defaultValue": 8192,
                         "typeFromPhpDoc": "int",
-                        "languageLevelTypes": {
-                            "8.0": "int"
-                        },
-                        "defaultType": "",
+                        "languageLevelTypes": null,
+                        "defaultType": null,
                         "sinceVersion": "8.0",
                         "removedVersion": null,
                         "deprecatedSinceVersion": null
@@ -510348,13 +510344,11 @@
                         "isPassedByReference": false,
                         "isDeprecated": false,
                         "hasDefaultValue": true,
-                        "type": "",
+                        "type": "int",
                         "defaultValue": 8192,
                         "typeFromPhpDoc": "int",
-                        "languageLevelTypes": {
-                            "8.0": "int"
-                        },
-                        "defaultType": "",
+                        "languageLevelTypes": null,
+                        "defaultType": null,
                         "sinceVersion": "8.0",
                         "removedVersion": null,
                         "deprecatedSinceVersion": null

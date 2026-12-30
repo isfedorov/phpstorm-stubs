@@ -27198,13 +27198,11 @@
                 "isPassedByReference": false,
                 "isDeprecated": false,
                 "hasDefaultValue": true,
-                "type": "",
+                "type": "\\Throwable|string|null",
                 "defaultValue": null,
                 "typeFromPhpDoc": "string",
-                "languageLevelTypes": {
-                    "7.0": "Throwable|string|null"
-                },
-                "defaultType": "string",
+                "languageLevelTypes": null,
+                "defaultType": null,
                 "sinceVersion": "7.0",
                 "removedVersion": null,
                 "deprecatedSinceVersion": null
@@ -29006,11 +29004,11 @@
             {
                 "name": "codeset",
                 "position": 1,
-                "isOptional": true,
+                "isOptional": false,
                 "isVariadic": false,
                 "isPassedByReference": false,
                 "isDeprecated": false,
-                "hasDefaultValue": true,
+                "hasDefaultValue": false,
                 "type": "",
                 "defaultValue": null,
                 "typeFromPhpDoc": "string|null",
@@ -29018,7 +29016,24 @@
                     "8.0": "string|null"
                 },
                 "defaultType": "string",
-                "sinceVersion": null,
+                "sinceVersion": "5.3",
+                "removedVersion": "8.4",
+                "deprecatedSinceVersion": null
+            },
+            {
+                "name": "codeset",
+                "position": 2,
+                "isOptional": true,
+                "isVariadic": false,
+                "isPassedByReference": false,
+                "isDeprecated": false,
+                "hasDefaultValue": true,
+                "type": "string|null",
+                "defaultValue": null,
+                "typeFromPhpDoc": "string|null",
+                "languageLevelTypes": null,
+                "defaultType": null,
+                "sinceVersion": "8.4",
                 "removedVersion": null,
                 "deprecatedSinceVersion": null
             }
@@ -29099,11 +29114,11 @@
             {
                 "name": "directory",
                 "position": 1,
-                "isOptional": true,
+                "isOptional": false,
                 "isVariadic": false,
                 "isPassedByReference": false,
                 "isDeprecated": false,
-                "hasDefaultValue": true,
+                "hasDefaultValue": false,
                 "type": "",
                 "defaultValue": null,
                 "typeFromPhpDoc": "string|null",
@@ -29111,7 +29126,24 @@
                     "8.0": "string|null"
                 },
                 "defaultType": "string",
-                "sinceVersion": null,
+                "sinceVersion": "5.3",
+                "removedVersion": "8.4",
+                "deprecatedSinceVersion": null
+            },
+            {
+                "name": "directory",
+                "position": 2,
+                "isOptional": true,
+                "isVariadic": false,
+                "isPassedByReference": false,
+                "isDeprecated": false,
+                "hasDefaultValue": true,
+                "type": "string|null",
+                "defaultValue": null,
+                "typeFromPhpDoc": "string|null",
+                "languageLevelTypes": null,
+                "defaultType": null,
+                "sinceVersion": "8.4",
                 "removedVersion": null,
                 "deprecatedSinceVersion": null
             }
@@ -200039,6 +200071,23 @@
             {
                 "name": "conditions",
                 "position": 2,
+                "isOptional": false,
+                "isVariadic": false,
+                "isPassedByReference": false,
+                "isDeprecated": false,
+                "hasDefaultValue": false,
+                "type": "array",
+                "defaultValue": null,
+                "typeFromPhpDoc": "array",
+                "languageLevelTypes": null,
+                "defaultType": null,
+                "sinceVersion": "5.3",
+                "removedVersion": "8.4",
+                "deprecatedSinceVersion": null
+            },
+            {
+                "name": "conditions",
+                "position": 3,
                 "isOptional": true,
                 "isVariadic": false,
                 "isPassedByReference": false,
@@ -200049,13 +200098,13 @@
                 "typeFromPhpDoc": "array",
                 "languageLevelTypes": null,
                 "defaultType": null,
-                "sinceVersion": null,
+                "sinceVersion": "8.4",
                 "removedVersion": null,
                 "deprecatedSinceVersion": null
             },
             {
                 "name": "flags",
-                "position": 3,
+                "position": 4,
                 "isOptional": true,
                 "isVariadic": false,
                 "isPassedByReference": false,
@@ -200072,7 +200121,7 @@
             },
             {
                 "name": "mode",
-                "position": 4,
+                "position": 5,
                 "isOptional": true,
                 "isVariadic": false,
                 "isPassedByReference": false,
@@ -259508,6 +259557,23 @@
             {
                 "name": "domain",
                 "position": 0,
+                "isOptional": false,
+                "isVariadic": false,
+                "isPassedByReference": false,
+                "isDeprecated": false,
+                "hasDefaultValue": false,
+                "type": "string|null",
+                "defaultValue": null,
+                "typeFromPhpDoc": "string|null",
+                "languageLevelTypes": null,
+                "defaultType": null,
+                "sinceVersion": "5.3",
+                "removedVersion": "8.4",
+                "deprecatedSinceVersion": null
+            },
+            {
+                "name": "domain",
+                "position": 1,
                 "isOptional": true,
                 "isVariadic": false,
                 "isPassedByReference": false,
@@ -259518,7 +259584,7 @@
                 "typeFromPhpDoc": "string|null",
                 "languageLevelTypes": null,
                 "defaultType": null,
-                "sinceVersion": null,
+                "sinceVersion": "8.4",
                 "removedVersion": null,
                 "deprecatedSinceVersion": null
             }

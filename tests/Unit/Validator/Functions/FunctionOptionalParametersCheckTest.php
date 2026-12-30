@@ -162,9 +162,9 @@ class FunctionOptionalParametersCheckTest extends CheckTestCase
         $this->assertStringContainsString('$c', $message);
     }
 
-    public function testOptionalInStubsButNotInReflectionIsSuccess(): void
+    public function testOptionalInStubsButRequiredInReflectionFailsFromPhp80(): void
     {
-        // One-directional check: stubs can be more permissive
+        // Before 8.0 reflection's arginfo is unreliable, so only 8.0+ judges this direction
         $id = '\\my_func';
         $reflParams = [$this->makeParam('a')];   // required in reflection
         $stubParams = [$this->makeParam('a', optional: true)];    // optional in stubs
@@ -173,10 +173,13 @@ class FunctionOptionalParametersCheckTest extends CheckTestCase
         $stubs = $this->createMockStorageManager();
         $stubs->method('getFunctions')->willReturn([$this->makeFunction($id, $stubParams)]);
 
-        $result = (new FunctionOptionalParametersCheck($provider))->run($stubs, $id, '8.0');
+        $check = new FunctionOptionalParametersCheck($provider);
 
-        $this->assertFalse($result->hasFailures());
-        $this->assertEquals(1, $result->getSuccessCount());
+        $this->assertFalse($check->run($stubs, $id, '7.4')->hasFailures());
+        $this->assertSame(
+            'Function \\my_func: parameter(s) optional in stubs but required in PHP 8.0: $a',
+            $check->run($stubs, $id, '8.0')->getFailures()[$id]
+        );
     }
 
     public function testParameterMissingFromStubsIsNotReported(): void

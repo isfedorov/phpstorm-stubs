@@ -2,6 +2,10 @@
 
 namespace StubTests\Framework\Validator\Services;
 
+use StubTests\Framework\Model\PHPClass;
+use StubTests\Framework\Model\PHPClassLikeObject;
+use StubTests\Framework\Model\PHPInterface;
+
 /**
  * Decides whether a stub return type is equivalent to the reflected one.
  *
@@ -22,14 +26,17 @@ final class ReturnTypeComparator
      *
      * @param string|null $normalizedRefl Normalised reflection type
      * @param string|null $normalizedStub Normalised stub type
+     * @param list<string> $staticTargets Class names a stub `static` may stand for (see
+     *        lateStaticBindingTargets()); empty for a global function, where `static` means nothing.
+     *        Required, so a caller cannot silently fall back to accepting any class.
      */
-    public static function areEquivalent(?string $normalizedRefl, ?string $normalizedStub): bool
+    public static function areEquivalent(?string $normalizedRefl, ?string $normalizedStub, array $staticTargets): bool
     {
         if ($normalizedRefl === $normalizedStub) {
             return true;
         }
 
-        if (self::stubStaticMatchesReflectionClassName($normalizedRefl, $normalizedStub)) {
+        if (self::stubStaticMatchesReflectionClassName($normalizedRefl, $normalizedStub, $staticTargets)) {
             return true;
         }
 
@@ -37,22 +44,53 @@ final class ReturnTypeComparator
     }
 
     /**
+     * The class names a stub `static` may stand for on a method of $reflectionEntity: the entity
+     * itself, its parent classes and every interface it implements (or, for an interface, extends).
+     *
+     * Taken from reflection, the source of truth: reflection names the class that declares the
+     * method, which for an inherited method is an ancestor (SimpleXMLIterator::children() reports
+     * SimpleXMLElement). Names carry no leading backslash, like normalised types.
+     *
+     * @return list<string>
+     */
+    public static function lateStaticBindingTargets(PHPClassLikeObject $reflectionEntity): array
+    {
+        $targets = [ltrim((string)($reflectionEntity->getId() ?? $reflectionEntity->getName()), '\\')];
+        if ($reflectionEntity instanceof PHPClass) {
+            $targets = array_merge($targets, (new ClassAncestorNamesExtractor())->extract($reflectionEntity));
+        }
+        $interfaces = $reflectionEntity instanceof PHPInterface
+            ? $reflectionEntity->getParentInterfaces()
+            : $reflectionEntity->getImplementedInterfaces();
+        foreach ($interfaces as $interface) {
+            $targets[] = ltrim((string)($interface->getId() ?? $interface->getName()), '\\');
+        }
+
+        return array_values(array_unique(array_filter($targets, fn (string $name): bool => $name !== '')));
+    }
+
+    /**
      * A stub may declare the covariant `static` where reflection names a concrete class.
      *
      * Each `static` component in the stub must correspond to either a `static` component or a
-     * class-name (non-primitive) component in reflection; the remaining union parts must then
-     * match exactly. This covers direct declarations (stub `static` vs reflection `DateTime`),
-     * inherited methods (stub `static|null` from SimpleXMLElement vs reflection
-     * `SimpleXMLElement|null` reported for SimpleXMLIterator), and reflection `static` itself.
+     * class-name component in reflection that is one of $staticTargets (the class or one of its
+     * ancestors); the remaining union parts must then match exactly. Any other class is a real
+     * mismatch: stub `static` on DateTime::getTimezone() where reflection has DateTimeZone.
+     *
+     * This covers direct declarations (stub `static` vs reflection `DateTime`), inherited methods
+     * (stub `static|null` from SimpleXMLElement vs reflection `SimpleXMLElement|null` reported for
+     * SimpleXMLIterator), and reflection `static` itself.
      *
      * A reflection `static` is consumed like any other component, never short-circuited: the
      * rest of the union must still match, so stub `static|null` vs reflection `static` (a
      * dropped or added `?`) is a mismatch.
      *
-     * Note this is meaningless for global functions — there is no late static binding without a
-     * class — but it is harmless there, and keeping one implementation is the point.
+     * A global function has no late static binding: its callers pass no targets, so a stub
+     * `static` there never matches a class name.
+     *
+     * @param list<string> $staticTargets
      */
-    private static function stubStaticMatchesReflectionClassName(?string $normalizedRefl, ?string $normalizedStub): bool
+    private static function stubStaticMatchesReflectionClassName(?string $normalizedRefl, ?string $normalizedStub, array $staticTargets): bool
     {
         if ($normalizedStub === null || $normalizedRefl === null) {
             return false;
@@ -63,7 +101,6 @@ final class ReturnTypeComparator
             return false;
         }
 
-        $primitives = TypeResolver::PRIMITIVES;
         $reflParts = explode('|', $normalizedRefl);
 
         foreach ($stubParts as $stubKey => $part) {
@@ -74,7 +111,7 @@ final class ReturnTypeComparator
             $reflKey = array_search('static', $reflParts, true);
             if ($reflKey === false) {
                 foreach ($reflParts as $candidateKey => $reflPart) {
-                    if (!in_array($reflPart, $primitives, true)) {
+                    if (in_array(ltrim($reflPart, '\\'), $staticTargets, true)) {
                         $reflKey = $candidateKey;
                         break;
                     }

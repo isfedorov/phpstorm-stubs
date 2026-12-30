@@ -242,6 +242,31 @@ class ClassInterfacesCheckTest extends CheckTestCase
         $this->assertFalse($this->runBothWays(['\Foo' => ['\Countable']], [$stub], [$countable], '\Foo', '7.4')->hasFailures());
     }
 
+    public function testDeclaredInterfacesAreTakenFromTheDeclarationAvailableInTheVersion(): void
+    {
+        // The lookup by id returns the last declaration; each fixture puts the declaration that
+        // does not apply in 7.4 last, so judging that one gives the wrong answer.
+        $countable = $this->makeLinkedInterface('\Countable');
+        $before = $this->makeClass('\Foo');
+        $before->initStubsMetadata()->setRemovedVersion('8.0');
+        $after = $this->makeClass('\Foo', interfaces: [$countable]);
+        $after->initStubsMetadata()->setSinceVersion('8.0');
+
+        // No false failure: Countable is declared only from 8.0 on.
+        $this->assertFalse($this->runBothWays(['\Foo' => []], [$before, $after], [$countable], '\Foo', '7.4')->hasFailures());
+
+        // No missed error: the 7.4 declaration claims an interface reflection does not have.
+        $fake = $this->makeLinkedInterface('\FakeInterface');
+        $wrongBefore = $this->makeClass('\Foo', interfaces: [$fake]);
+        $wrongBefore->initStubsMetadata()->setRemovedVersion('8.0');
+        $cleanAfter = $this->makeClass('\Foo');
+        $cleanAfter->initStubsMetadata()->setSinceVersion('8.0');
+
+        $result = $this->runBothWays(['\Foo' => []], [$wrongBefore, $cleanAfter], [], '\Foo', '7.4');
+        $this->assertStringContainsString('stubs declare interface(s) not in reflection: FakeInterface', $result->getFailures()['\Foo']);
+        $this->assertFalse($this->runBothWays(['\Foo' => []], [$wrongBefore, $cleanAfter], [], '\Foo', '8.0')->hasFailures());
+    }
+
     public function testBothDirectionsAreReportedTogether(): void
     {
         $fake = $this->makeLinkedInterface('\FakeInterface');

@@ -384,6 +384,30 @@ class InterfaceParentInterfacesCheckTest extends CheckTestCase
         self::assertSame(['\OuterIterator:parent:Iterator'], array_keys($result->getFailures()));
     }
 
+    public function testMissingParentInAnyDeclarationOfASplitInterfaceIsReported(): void
+    {
+        // The lookup by id returns the last declaration; the unknown parent is on the other one.
+        // Reflection has the parent, so only part 1 can see that the stubs lack it.
+        $before = $this->withRange($this->makeInterface('\Foo', parentInterfaces: [$this->makeUnresolvedParent('Gone')]), removed: '8.0');
+        $after = $this->withRange($this->makeInterface('\Foo'), since: '8.0');
+        $stubs = $this->stubs([$before, $after]);
+
+        self::assertSame(['\Foo:parent:Gone'], array_keys($this->check(['\Foo' => ['\Gone']])->run($stubs, '\Foo', '7.4')->getFailures()));
+        // Part 1 judges the stub text, not a version.
+        self::assertSame(['\Foo:parent:Gone'], array_keys($this->check(['\Foo' => []])->run($stubs, '\Foo', '8.0')->getFailures()));
+    }
+
+    public function testMissingAncestorInAnyDeclarationOfAParentIsReported(): void
+    {
+        $parentBefore = $this->withRange($this->makeInterface('\P', parentInterfaces: [$this->makeUnresolvedParent('Gone')]), removed: '8.0');
+        $parentAfter = $this->withRange($this->makeInterface('\P'), since: '8.0');
+        $foo = $this->makeInterface('\Foo', parentInterfaces: [$parentAfter]);
+
+        $result = $this->check(['\Foo' => ['\P', '\Gone']])->run($this->stubs([$foo, $parentBefore, $parentAfter]), '\Foo', '7.4');
+
+        self::assertSame(['\Foo:parent:Gone'], array_keys($result->getFailures()));
+    }
+
     // ── Known problems ────────────────────────────────────────────────────────
 
     public function testInterfaceLevelKnownProblemSkipsCheck(): void

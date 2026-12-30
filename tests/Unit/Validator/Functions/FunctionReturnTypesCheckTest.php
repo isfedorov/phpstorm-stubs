@@ -42,6 +42,40 @@ class FunctionReturnTypesCheckTest extends CheckTestCase
         $this->assertEquals(1, $result->getSuccessCount());
     }
 
+    public function testStubStaticOnAGlobalFunctionDoesNotMatchAClass(): void
+    {
+        // A global function has no late static binding, so `static` cannot stand for DateTime.
+        $reflectionFunction = $this->makeFunction('date_create', returnType: $this->createType('DateTime'));
+        $stubFunction = $this->makeFunction('date_create', returnType: $this->createType('static'));
+
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getFunctions')->willReturn([$stubFunction]);
+
+        $result = (new FunctionReturnTypesCheck($this->createMockReflectionProvider([$reflectionFunction])))->run($stubsManager, 'date_create', '8.0');
+
+        $this->assertStringContainsString("reflection has 'DateTime', stubs have 'static'", $result->getFailures()['date_create']);
+    }
+
+    public function testMethodIdUsesTheOwningClassForStatic(): void
+    {
+        // findCallable() resolves "Class::method" ids; `static` then stands for that class (and
+        // its ancestors), exactly as in ClassMethodsReturnTypesCheck.
+        $reflectionClass = $this->makeClass('\\DateTime', methods: [$this->makeMethod('modify', $this->createType('DateTime|false'))]);
+        $stubClass = $this->makeClass('\\DateTime', methods: [$this->makeMethod('modify', $this->createType('static|false'))]);
+        $wrongStubClass = $this->makeClass('\\DateTime', methods: [$this->makeMethod('modify', $this->createType('static|false'))]);
+        $reflectionWithOtherClass = $this->makeClass('\\DateTime', methods: [$this->makeMethod('modify', $this->createType('DateTimeZone|false'))]);
+
+        $stubsManager = $this->createMockStorageManager();
+        $stubsManager->method('getClasses')->willReturn([$stubClass]);
+        $result = (new FunctionReturnTypesCheck($this->createMockReflectionProvider([], [$reflectionClass])))->run($stubsManager, '\\DateTime::modify', '8.0');
+        $this->assertFalse($result->hasFailures());
+
+        $otherStubs = $this->createMockStorageManager();
+        $otherStubs->method('getClasses')->willReturn([$wrongStubClass]);
+        $mismatch = (new FunctionReturnTypesCheck($this->createMockReflectionProvider([], [$reflectionWithOtherClass])))->run($otherStubs, '\\DateTime::modify', '8.0');
+        $this->assertTrue($mismatch->hasFailures());
+    }
+
     public function testReturnTypeMismatch(): void
     {
         // Arrange

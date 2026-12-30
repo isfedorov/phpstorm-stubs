@@ -27,6 +27,9 @@ use StubTests\Framework\Validator\Services\TypeResolver;
  * that the Reflection API does not expose (common in PHP 7.x and some PHP 8.x
  * functions).
  *
+ * A stub `static` never matches a class name for a global function, which has no late static
+ * binding (see ReturnTypeComparator::areEquivalent()).
+ *
  * Known problems: EntityType::FUNCTION + functionId + 'ReturnTypesCheck'
  * → skips the return-type check for that specific function.
  */
@@ -81,7 +84,7 @@ class FunctionReturnTypesCheck extends AbstractCallableCheck
         $normalizedReflectionType = TypeResolver::normalizeType($reflectionReturnType);
         $normalizedStubType = TypeResolver::normalizeType($stubReturnType);
 
-        if (!ReturnTypeComparator::areEquivalent($normalizedReflectionType, $normalizedStubType)) {
+        if (!ReturnTypeComparator::areEquivalent($normalizedReflectionType, $normalizedStubType, $this->staticTargets($reflection, $entityId))) {
             $results->addFailure(
                 $entityId,
                 "Return type mismatch: reflection has '{$reflectionReturnType}', stubs have '{$stubReturnType}'"
@@ -91,5 +94,22 @@ class FunctionReturnTypesCheck extends AbstractCallableCheck
         }
 
         return $results;
+    }
+
+    /**
+     * The classes a stub `static` may stand for. None for a global function; for a "Class::method"
+     * id (which findCallable() resolves), the same targets as ClassMethodsReturnTypesCheck uses,
+     * so the two variants cannot disagree.
+     *
+     * @return list<string>
+     */
+    private function staticTargets(StubDataQueryInterface $reflection, string $entityId): array
+    {
+        if (!str_contains($entityId, '::')) {
+            return [];
+        }
+        $owner = $this->entityLookup->findClassById($reflection, explode('::', $entityId, 2)[0]);
+
+        return $owner !== null ? ReturnTypeComparator::lateStaticBindingTargets($owner) : [];
     }
 }

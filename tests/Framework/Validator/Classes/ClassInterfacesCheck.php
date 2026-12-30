@@ -24,13 +24,14 @@ use StubTests\Framework\Validator\Services\DeclarationAvailabilityService;
  * interface inheritance; stubs declare only what an entity's own `implements` clause adds.
  *
  * - Stubs → reflection: every interface the stub declares directly must be in reflection's list.
+ *   For a version-split entity, the declarations available in the PHP version are judged.
  * - Reflection → stubs: every interface reflection reports must be reachable from the stub, through
  *   its own `implements`, its parent classes and their interfaces' `extends` chains. This is what
  *   catches a PHP version that adds an interface to an existing class (as 8.0 did with Stringable
  *   and IteratorAggregate) while the stub stays unchanged.
  *
- * When the reachable set is built, the entity's own declarations are those available in the PHP
- * version (all of them if none is, a defect EntityExistsCheck reports). Ancestors are followed
+ * In both directions the entity's own declarations are those available in the PHP version (all
+ * of them if none is, a defect EntityExistsCheck reports). Ancestors are followed
  * through every declaration, whatever its version range: the stubs cannot make `extends` or
  * `implements` version-dependent (ParseError extends CompileError, which is @since 7.3, but
  * ParseError still inherits Throwable through Error in 7.0–7.2). An ancestor absent from the stubs
@@ -91,7 +92,11 @@ class ClassInterfacesCheck extends AbstractClassCheck
         }
 
         $reflectionAllIfaces = $this->fqnsExtractor->extract($reflectionEntity);
-        $stubIfaces = $this->fqnsExtractor->extract($stubEntity);
+        $ownDeclarations = $this->ownDeclarations($stubs, $entityId, $phpVersion);
+        $stubIfaces = [];
+        foreach ($ownDeclarations as $declaration) {
+            array_push($stubIfaces, ...$this->fqnsExtractor->extract($declaration));
+        }
 
         $problems = [];
 
@@ -103,7 +108,7 @@ class ClassInterfacesCheck extends AbstractClassCheck
         }
 
         // Every interface reflection reports must be reachable from the stub
-        $undeclared = array_values(array_unique(array_diff($reflectionAllIfaces, $this->collectReachableInterfaces($stubs, $entityId, $phpVersion))));
+        $undeclared = array_values(array_unique(array_diff($reflectionAllIfaces, $this->collectReachableInterfaces($stubs, $ownDeclarations))));
         if (!empty($undeclared)) {
             sort($undeclared);
             $problems[] = 'reflection reports interface(s) the stubs do not declare, directly or through a parent class or interface: '
@@ -120,22 +125,37 @@ class ClassInterfacesCheck extends AbstractClassCheck
     }
 
     /**
-     * Interface FQNs (no leading \) reachable from the stub entity: its own interfaces, those of
-     * its parent classes, and every interface those extend.
+     * The entity's own stub declarations judged in $phpVersion: those available in it, or all of
+     * them when none is.
      *
-     * @return list<string>
+     * @return list<PHPClassLikeObject>
      */
-    private function collectReachableInterfaces(StubDataQueryInterface $stubs, string $entityId, string $phpVersion): array
+    private function ownDeclarations(StubDataQueryInterface $stubs, string $entityId, string $phpVersion): array
     {
         $rootKind = $this->entityTypeConfig?->lookupKind ?? LookupKind::CLASS_TYPE;
-        $rootDeclarations = $this->entityLookup->findAllById($stubs, $rootKind, $entityId);
+        $declarations = array_values(array_filter(
+            $this->entityLookup->findAllById($stubs, $rootKind, $entityId),
+            fn (BasePHPElement $declaration): bool => $declaration instanceof PHPClassLikeObject
+        ));
         $available = array_values(array_filter(
-            $rootDeclarations,
-            fn (BasePHPElement $declaration): bool => $this->availability->isAvailableIn([$declaration], $phpVersion)
+            $declarations,
+            fn (PHPClassLikeObject $declaration): bool => $this->availability->isAvailableIn([$declaration], $phpVersion)
         ));
 
+        return $available !== [] ? $available : $declarations;
+    }
+
+    /**
+     * Interface FQNs (no leading \) reachable from the given own declarations: their interfaces,
+     * those of their parent classes, and every interface those extend.
+     *
+     * @param list<PHPClassLikeObject> $ownDeclarations
+     * @return list<string>
+     */
+    private function collectReachableInterfaces(StubDataQueryInterface $stubs, array $ownDeclarations): array
+    {
         $interfaceQueue = [];
-        $classQueue = $available !== [] ? $available : $rootDeclarations;
+        $classQueue = $ownDeclarations;
         $visitedClasses = [];
         while ($classQueue !== []) {
             $declaration = array_shift($classQueue);

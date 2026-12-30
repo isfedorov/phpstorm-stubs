@@ -19,7 +19,9 @@ use StubTests\Framework\Validator\Services\DeclarationAvailabilityService;
  * 1. Stubs self-consistency: every parent in the stub interface's full ancestry chain is itself
  *    declared in the stubs. After ClassHierarchyResolver, a resolved parent is the actual
  *    PHPInterface from the stubs; an unresolved one keeps its tentative Id and is absent from the
- *    stubs collection. The whole tree is walked, so a missing ancestor at any depth is reported.
+ *    stubs collection. The whole tree is walked, through every declaration of each interface
+ *    whatever its version range, so a missing ancestor at any depth and in any declaration of a
+ *    version-split interface is reported.
  *
  * 2. Comparison with reflection: the stub's transitive parent set must equal reflection's, in
  *    both directions. ReflectionClass::getInterfaces() on an interface returns the transitive
@@ -80,10 +82,7 @@ class InterfaceParentInterfacesCheck extends AbstractClassCheck
             return $results;
         }
 
-        $missing = [];
-        $visited = [];
-        $this->collectMissingParents($stubInterface, $stubs, $missing, $visited);
-        foreach ($missing as $parentName) {
+        foreach ($this->collectMissingParents($stubs, $entityId) as $parentName) {
             $results->addFailure(
                 $entityId . ':parent:' . $parentName,
                 "Interface {$entityId}: parent interface '{$parentName}' is declared in stubs hierarchy but not found in stubs"
@@ -134,37 +133,43 @@ class InterfaceParentInterfacesCheck extends AbstractClassCheck
     }
 
     /**
-     * Recursively walk the parent interface tree of $interface and collect the names
-     * of any ancestors that are not present in the stubs collection.
+     * Names of the parents in the stub ancestry of $rootId that are not declared in the stubs
+     * (de-duplicated, in discovery order).
      *
-     * After ClassHierarchyResolver, a resolved parent is one of the actual PHPInterface
-     * objects from the stubs (findInterfaceById returns it). An unresolved parent retains
-     * its tentative Id and is absent from the stubs collection.
+     * Every declaration of each visited interface is followed, so a version-split interface whose
+     * other declaration names an unknown parent is not missed. After ClassHierarchyResolver, a
+     * resolved parent is in the stubs collection (findInterfaceById finds it); an unresolved one
+     * keeps its tentative Id and is absent from it.
      *
-     * @param array<string> $missing  Accumulated missing parent names (de-duplicated)
-     * @param array<string> $visited  Visited node IDs/names (cycle guard)
+     * @return list<string>
      */
-    private function collectMissingParents(PHPInterface $interface, StubDataQueryInterface $stubs, array &$missing, array &$visited): void
+    private function collectMissingParents(StubDataQueryInterface $stubs, string $rootId): array
     {
-        $nodeKey = $interface->getId() ?? $interface->getName();
-        if ($nodeKey === null || in_array($nodeKey, $visited, true)) {
-            return;
-        }
-        $visited[] = $nodeKey;
-
-        foreach ($interface->getParentInterfaces() as $parent) {
-            $parentId = $parent->getId();
-            if ($parentId === null || $this->findInterfaceById($stubs, $parentId) === null) {
-                // Unresolved: ClassHierarchyResolver could not find this parent in stubs.
-                $parentName = $parent->getName() ?? ltrim((string)$parentId, '\\');
-                if ($parentName !== '' && !in_array($parentName, $missing, true)) {
-                    $missing[] = $parentName;
+        $missing = [];
+        $queue = [$rootId];
+        $visited = [$rootId => true];
+        while ($queue !== []) {
+            $nodeId = array_shift($queue);
+            foreach ($this->entityLookup->findAllById($stubs, LookupKind::INTERFACE_TYPE, $nodeId) as $declaration) {
+                if (!$declaration instanceof PHPInterface) {
+                    continue;
                 }
-            } else {
-                // Resolved: recurse to check its own parents.
-                $this->collectMissingParents($parent, $stubs, $missing, $visited);
+                foreach ($declaration->getParentInterfaces() as $parent) {
+                    $parentId = $parent->getId();
+                    if ($parentId === null || $this->findInterfaceById($stubs, $parentId) === null) {
+                        $parentName = $parent->getName() ?? ltrim((string)$parentId, '\\');
+                        if ($parentName !== '' && !in_array($parentName, $missing, true)) {
+                            $missing[] = $parentName;
+                        }
+                    } elseif (!isset($visited[$parentId])) {
+                        $visited[$parentId] = true;
+                        $queue[] = $parentId;
+                    }
+                }
             }
         }
+
+        return $missing;
     }
 
     /**

@@ -23,6 +23,9 @@ use StubTests\Framework\Validator\Services\TypeResolver;
  * 4. When both sides are found, return types are compared using version-aware
  *    resolution (LanguageLevelTypeAware attribute) and semantic normalisation.
  *
+ * A stub `static` matches a reflection class name only when that class is the owning entity or
+ * one of its ancestors (see ReturnTypeComparator::lateStaticBindingTargets()).
+ *
  * When reflection has no return type information (null), the check passes
  * — the stub may correctly document a type that the Reflection API does not expose.
  *
@@ -68,10 +71,23 @@ class ClassMethodsReturnTypesCheck extends AbstractMemberFlagCheck implements De
         $normalizedRefl = TypeResolver::normalizeType($reflType);
         $normalizedStub = TypeResolver::normalizeType($stubType);
 
-        if (!ReturnTypeComparator::areEquivalent($normalizedRefl, $normalizedStub)) {
+        if (!ReturnTypeComparator::areEquivalent($normalizedRefl, $normalizedStub, $this->staticTargets($methodEntityId, $phpVersion))) {
             return "Return type mismatch for {$methodEntityId}: reflection has '{$reflType}', stubs have '{$stubType}'";
         }
 
         return null;
+    }
+
+    /**
+     * The classes a stub `static` may stand for on this method, from the owning reflection entity.
+     *
+     * @return list<string>
+     */
+    private function staticTargets(string $methodEntityId, string $phpVersion): array
+    {
+        $ownerId = substr($methodEntityId, 0, (int)strrpos($methodEntityId, '::'));
+        $owner = $this->lookupEntityById($this->reflectionProvider->getReflection($phpVersion), $ownerId);
+
+        return $owner !== null ? ReturnTypeComparator::lateStaticBindingTargets($owner) : [];
     }
 }

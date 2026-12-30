@@ -4,6 +4,9 @@ namespace StubTests\Unit\Validator\Services;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use StubTests\Framework\Model\PHPClass;
+use StubTests\Framework\Model\PHPEnum;
+use StubTests\Framework\Model\PHPInterface;
 use StubTests\Framework\Validator\Services\ReturnTypeComparator;
 
 /**
@@ -14,10 +17,13 @@ use StubTests\Framework\Validator\Services\ReturnTypeComparator;
  */
 class ReturnTypeComparatorTest extends TestCase
 {
+    /** The classes `static` may stand for in the provider cases: the class and its ancestors. */
+    private const TARGETS = ['DateTime', 'SimpleXMLElement', 'SplFileInfo'];
+
     #[DataProvider('equivalentTypes')]
     public function testEquivalentTypesAreAccepted(?string $refl, ?string $stub, string $why)
     {
-        self::assertTrue(ReturnTypeComparator::areEquivalent($refl, $stub), $why);
+        self::assertTrue(ReturnTypeComparator::areEquivalent($refl, $stub, self::TARGETS), $why);
     }
 
     public static function equivalentTypes(): array
@@ -39,7 +45,7 @@ class ReturnTypeComparatorTest extends TestCase
     #[DataProvider('divergentTypes')]
     public function testGenuineMismatchesAreStillReported(?string $refl, ?string $stub, string $why)
     {
-        self::assertFalse(ReturnTypeComparator::areEquivalent($refl, $stub), $why);
+        self::assertFalse(ReturnTypeComparator::areEquivalent($refl, $stub, self::TARGETS), $why);
     }
 
     public static function divergentTypes(): array
@@ -55,6 +61,7 @@ class ReturnTypeComparatorTest extends TestCase
             // static must still leave the remaining union matching
             'static with mismatched extra part' => ['DateTime|false', 'static|null', 'null vs false differ'],
             'static but reflection is primitive only' => ['int', 'static', 'no class-name component to consume'],
+            'static vs a class outside the targets' => ['DateTimeZone', 'static', 'static stands only for the class or its ancestors'],
             // reflection `static` must not short-circuit the rest of the union
             'stub adds null to reflection static' => ['static', 'null|static', 'a `?` added to ?static'],
             'stub drops null from reflection ?static' => ['null|static', 'static', 'a `?` dropped from ?static'],
@@ -70,7 +77,63 @@ class ReturnTypeComparatorTest extends TestCase
      */
     public function testBoolNarrowingIsOneDirectional()
     {
-        self::assertTrue(ReturnTypeComparator::areEquivalent('bool', 'true'));
-        self::assertFalse(ReturnTypeComparator::areEquivalent('true', 'bool'));
+        self::assertTrue(ReturnTypeComparator::areEquivalent('bool', 'true', []));
+        self::assertFalse(ReturnTypeComparator::areEquivalent('true', 'bool', []));
+    }
+
+    // ── static stands only for the class or its ancestors ───────────────────────
+
+    public function testStaticDoesNotMatchAClassOutsideTheTargets(): void
+    {
+        // A wrong stub: DateTime::getTimezone(): static|false where PHP returns DateTimeZone|false.
+        self::assertFalse(ReturnTypeComparator::areEquivalent('DateTimeZone|false', 'static|false', ['DateTime', 'DateTimeInterface']));
+        self::assertTrue(ReturnTypeComparator::areEquivalent('DateTime|false', 'static|false', ['DateTime', 'DateTimeInterface']));
+    }
+
+    public function testStaticOnAGlobalFunctionNeverMatchesAClass(): void
+    {
+        self::assertFalse(ReturnTypeComparator::areEquivalent('DateTime', 'static', []));
+        self::assertTrue(ReturnTypeComparator::areEquivalent('static', 'static', []), 'identical types still match');
+    }
+
+    public function testTargetsMayCarryALeadingBackslashOnTheReflectionSide(): void
+    {
+        self::assertTrue(ReturnTypeComparator::areEquivalent('\\Dom\\Element', 'static', ['Dom\\Element']));
+    }
+
+    public function testLateStaticBindingTargetsOfAClassAreItselfItsParentsAndItsInterfaces(): void
+    {
+        $element = new PHPClass();
+        $element->setId('\\SimpleXMLElement');
+        $iterator = new PHPClass();
+        $iterator->setId('\\SimpleXMLIterator');
+        $iterator->setParentClass($element);
+        $countable = new PHPInterface();
+        $countable->setId('\\Countable');
+        $iterator->setImplementedInterfaces([$countable]);
+
+        self::assertSame(['SimpleXMLIterator', 'SimpleXMLElement', 'Countable'], ReturnTypeComparator::lateStaticBindingTargets($iterator));
+    }
+
+    public function testLateStaticBindingTargetsOfAnInterfaceIncludeItsParentInterfaces(): void
+    {
+        $traversable = new PHPInterface();
+        $traversable->setId('\\Traversable');
+        $iterator = new PHPInterface();
+        $iterator->setId('\\Iterator');
+        $iterator->setParentInterfaces([$traversable]);
+
+        self::assertSame(['Iterator', 'Traversable'], ReturnTypeComparator::lateStaticBindingTargets($iterator));
+    }
+
+    public function testLateStaticBindingTargetsOfAnEnumIncludeItsInterfaces(): void
+    {
+        $unitEnum = new PHPInterface();
+        $unitEnum->setId('\\UnitEnum');
+        $enum = new PHPEnum();
+        $enum->setId('\\Suit');
+        $enum->setImplementedInterfaces([$unitEnum]);
+
+        self::assertSame(['Suit', 'UnitEnum'], ReturnTypeComparator::lateStaticBindingTargets($enum));
     }
 }

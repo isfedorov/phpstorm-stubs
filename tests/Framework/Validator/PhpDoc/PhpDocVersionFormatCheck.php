@@ -33,10 +33,12 @@ use StubTests\Framework\Validator\Contracts\ReflectionProviderInterface;
  *
  * For functions the check examines the function-level phpDoc only.
  *
+ * Every declaration of a version-split entity is examined: the check judges the stub text, not a
+ * PHP version, so a patch version in any declaration is a violation.
+ *
  * Global constants are checked by the instance from forGlobalConstants(), which looks the id up
  * among constants only: a constant id can also name a class or function, and the default
- * lookup would then check that entity's phpDoc instead. Every declaration of a version-split
- * constant is examined.
+ * lookup would then check that entity's phpDoc instead.
  *
  * Known problems are supported at entity level:
  * - entityType + entityId + 'PhpDocVersionFormatCheck' → skips all version checks for the entity.
@@ -94,7 +96,9 @@ class PhpDocVersionFormatCheck extends AbstractReflectionCheck
             $entityType = EntityType::GLOBAL_CONSTANT;
         } else {
             $found = $this->entityLookup->findAnyEntityById($stubs, $entityId);
-            [$entities, $entityType] = $found === null ? [[], null] : [[$found[0]], $found[1]];
+            [$entities, $entityType] = $found === null
+                ? [[], null]
+                : [$this->entityLookup->findAllById($stubs, self::lookupKindFor($found[1]), $entityId), $found[1]];
         }
 
         if ($entities === []) {
@@ -126,6 +130,20 @@ class PhpDocVersionFormatCheck extends AbstractReflectionCheck
         }
 
         return $results;
+    }
+
+    /**
+     * The lookup kind of an entity type that findAnyEntityById() returns.
+     */
+    private static function lookupKindFor(EntityType $entityType): LookupKind
+    {
+        return match ($entityType) {
+            EntityType::CLASS_TYPE => LookupKind::CLASS_TYPE,
+            EntityType::INTERFACE_TYPE => LookupKind::INTERFACE_TYPE,
+            EntityType::ENUM_TYPE => LookupKind::ENUM_TYPE,
+            EntityType::FUNCTION => LookupKind::FUNCTION,
+            default => throw new \LogicException("findAnyEntityById() returned unexpected entity type {$entityType->value}"),
+        };
     }
 
     /**

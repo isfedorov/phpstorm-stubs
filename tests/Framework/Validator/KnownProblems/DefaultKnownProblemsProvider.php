@@ -36,6 +36,30 @@ class DefaultKnownProblemsProvider implements KnownProblemsProvider
                 reason: 'dba_fetch has 2 overloaded signatures: dba_fetch($key, $handle) (2 params) and dba_fetch($key, $skip, $dba) (3 params, deprecated in 8.3). Reflection only returns one signature.'
             ),
 
+            // One-argument overloads modelled as optional leading parameters. Reflection reports
+            // the leading parameter as required (and, for pg_*, the second one as optional), while
+            // the stubs make both optional so that implode($array) and pg_escape_string($string)
+            // are accepted. OptionalParametersComparator judges that direction from PHP 8.0 on.
+            new ProblemDefinition(
+                entityType: EntityType::FUNCTION,
+                entityId: 'one-argument-overloads',
+                type: ProblemType::OVERLOADED_SIGNATURE,
+                affectedChecks: [CheckType::OPTIONAL_PARAMETERS],
+                versionRange: new PhpVersionRange(PhpVersions::PHP_8_0, PhpVersions::LATEST),
+                reason: 'These functions have a one-argument overload: implode($array)/join($array), and pg_*($string) using the default connection. The stubs model it with an optional leading parameter ($separator = "" or $connection = null, plus [optional] on the next one), which reflection cannot express.',
+                entityIds: [
+                    '\\implode',
+                    '\\join',
+                    '\\pg_parameter_status',
+                    '\\pg_set_client_encoding',
+                    '\\pg_put_line',
+                    '\\pg_escape_string',
+                    '\\pg_escape_bytea',
+                    '\\pg_escape_literal',
+                    '\\pg_escape_identifier',
+                ]
+            ),
+
             // String functions - overloaded signatures
             new ProblemDefinition(
                 entityType: EntityType::FUNCTION,
